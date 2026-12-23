@@ -1,0 +1,7 @@
+{
+  "appId": "app.atomiclog",
+  "appName": "Atomic Log",
+  "webDir": "dist/ui",
+  "backgroundColor": "#000000",
+  "plugins": { "SystemBars": { "style": "DARK" } }
+}

@@ -1,0 +1,50 @@
+{
+  "name": "atomic-log",
+  "productName": "Atomic Log",
+  "version": "0.1.0",
+  "description": "Tus series, películas, libros y juegos en un solo sitio",
+  "author": "bc-builds",
+  "private": true,
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "node montar.mjs",
+    "start": "node montar.mjs && electron .",
+    "demo": "node montar.mjs && electron . --demo",
+    "tipos": "tsc --noEmit",
+    "test": "node montar.mjs --test && node --test dist-test/logica.test.js",
+    "dist": "node montar.mjs && electron-builder --win",
+    "movil": "node montar.mjs && cap sync android"
+  },
+  "build": {
+    "appId": "app.atomiclog",
+    "files": [
+      "dist/**",
+      "!node_modules/**"
+    ],
+    "directories": {
+      "output": "salida"
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "ui/icono.png"
+    },
+    "nsis": {
+      "artifactName": "Atomic-Log-Instalador-${version}.exe"
+    }
+  },
+  "devDependencies": {
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/app": "^9.0.3",
+    "@capacitor/cli": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/filesystem": "^9.0.0",
+    "@capacitor/share": "^9.0.3",
+    "@types/node": "^26.6.12",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2"
+  }
+}

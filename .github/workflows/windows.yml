@@ -1,0 +1,44 @@
+name: Instalador de Windows
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  instalador:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run tipos
+      - run: npm test
+      - run: npm version "0.1.${{ github.run_number }}" --no-git-tag-version
+      - run: npm run dist -- --publish never
+
+      - name: Instalarlo y abrirlo de verdad
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Start-Process (Get-ChildItem salida/*.exe).FullName -ArgumentList '/S' -Wait
+          $app = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter 'Atomic Log.exe' | Select-Object -First 1
+          if (-not $app) { throw 'No se ha instalado' }
+          $p = Start-Process $app.FullName -ArgumentList '--demo' -PassThru
+          Start-Sleep 12
+          $p.Refresh()
+          if ($p.HasExited) { throw "Se ha cerrado sola con código $($p.ExitCode)" }
+          if ($p.MainWindowTitle -ne 'Atomic Log') { throw "Ventana inesperada: '$($p.MainWindowTitle)'" }
+          Stop-Process $p
+
+      - name: Publicar
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v0.1.${{ github.run_number }}" (Get-ChildItem salida/*.exe).FullName --target $env:GITHUB_SHA --title "Atomic Log 0.1.${{ github.run_number }}" --notes "Descarga el .exe y ábrelo."
