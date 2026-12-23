@@ -61,8 +61,9 @@ option::checkmark { display: none; }
 .tapa .letra { position: absolute; inset: 0; display: grid; place-items: center; font-size: 60px; font-weight: 700; text-transform: uppercase;
   background: repeating-linear-gradient(135deg, var(--b) 0 1px, var(--n) 1px 8px); }
 .tapa .letra b { background: var(--n); padding: 0 12px; line-height: 1.2; }
-.tapa .trama { position: absolute; inset: 0; }
-.tapa .trama::after { background-size: 3px 3px; }
+.foto, .foto img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.foto { background: var(--n); }
+.foto img { object-fit: cover; }
 .vacio { background: var(--n); border: 1px solid var(--b); padding: 20px; }
 .vacio p:last-child { margin: 0; }
 
@@ -115,7 +116,6 @@ details .dentro { padding: 0; }
 .halladas .tapa { min-height: 106px; height: 106px; border: 1px solid var(--b); }
 .halladas .letra { font-size: 34px; }
 .halladas .letra b { padding: 0 8px; }
-.halladas .tapa .trama::after { background-size: 2px 2px; }
 .halladas p { margin: 0 0 8px; }
 .halladas .nombre { border: 0; padding: 0; min-height: 0; font: inherit; font-size: 15px; letter-spacing: 0; text-align: left; background: none; color: inherit; }
 .halladas .nombre:hover { text-decoration: underline; text-underline-offset: 4px; }

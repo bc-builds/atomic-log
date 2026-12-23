@@ -70,7 +70,7 @@ async function traerFotos() {
 }
 
 /* ---- piezas ---- */
-const imagen = (url: string) => `<span class="trama"><img src="${e(url)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>`;
+const imagen = (url: string) => `<span class="foto"><img src="${e(url)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>`;
 function tapa(o: Obra) {
   const url = o.portada ?? fotos[clave(o)];
   return `<div class="tapa" aria-hidden="true"${url === undefined ? ` data-foto="${e(clave(o))}"` : ''}><span class="letra"><b>${e([...o.titulo.replace(/^[¡¿\s]+/, '')][0])}</b></span>${url ? imagen(url) : ''}</div>`;
@@ -385,7 +385,7 @@ addEventListener('change', async ev => {
 });
 const foco = (t: HTMLInputElement) => document.querySelector<HTMLElement>(`[name="${t.name}"][value="${t.value}"]`)?.focus();
 // una portada que no carga deja ver la letra de debajo
-addEventListener('error', ev => { const t = ev.target; if (t instanceof HTMLImageElement) t.closest('.trama')?.remove(); }, true);
+addEventListener('error', ev => { const t = ev.target; if (t instanceof HTMLImageElement) t.closest(".foto")?.remove(); }, true);
 dialogo.addEventListener('close', () => { busqueda++; document.body.append($('aviso')); pintar(); });
 puente.alVolver(() => {
   if (dialogo.open) dialogo.close();
