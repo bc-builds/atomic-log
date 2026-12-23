@@ -1,0 +1,100 @@
+name: Windows y Android
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  instalador:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run tipos
+      - run: npm test
+      - run: npm version "0.1.${{ github.run_number }}" --no-git-tag-version
+      - run: npm run dist -- --publish never
+
+      - name: Montar una versión vieja para probar la actualización
+        shell: bash
+        run: npx electron-builder --win --publish never -c.extraMetadata.version=0.0.1 -c.directories.output=vieja -c.compression=store
+
+      - name: Instalarlo y abrirlo de verdad
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Start-Process (Get-ChildItem salida/*.exe).FullName -ArgumentList '/S' -Wait
+          $app = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter 'Atomic Log.exe' | Select-Object -First 1
+          if (-not $app) { throw 'No se ha instalado' }
+          $p = Start-Process $app.FullName -ArgumentList '--demo' -PassThru
+          Start-Sleep 12
+          $p.Refresh()
+          if ($p.HasExited) { throw "Se ha cerrado sola con código $($p.ExitCode)" }
+          if ($p.MainWindowTitle -ne 'Atomic Log') { throw "Ventana inesperada: '$($p.MainWindowTitle)'" }
+          Stop-Process $p
+
+      - name: Actualizar de la versión vieja a la nueva
+        shell: pwsh
+        run: ./probar-actualizacion.ps1 "0.1.${{ github.run_number }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            salida/*.exe
+            salida/*.exe.blockmap
+            salida/latest.yml
+
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with: { node-version: 24, cache: npm }
+      - uses: actions/setup-java@v6
+        with: { distribution: temurin, java-version: "21", cache: gradle }
+      - run: npm ci
+      - run: npm run movil
+
+      - name: Preparar la firma
+        id: firma
+        env:
+          FIRMA: ${{ secrets.FIRMA }}
+        run: |
+          if [ -z "$FIRMA" ]; then
+            echo "::warning::Falta el secreto FIRMA: el APK se compila para comprobar, pero no se publica."
+            exit 0
+          fi
+          printf %s "$FIRMA" | base64 -d > "$RUNNER_TEMP/firma.zip"
+          unzip -q "$RUNNER_TEMP/firma.zip" -d android
+          rm "$RUNNER_TEMP/firma.zip"
+          test -f android/firma.properties
+          echo "lista=si" >> "$GITHUB_OUTPUT"
+
+      - name: Compilar
+        working-directory: android
+        run: |
+          ./gradlew assembleRelease --console=plain -Pcompilacion=${{ github.run_number }}
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/Atomic-Log-0.1.${{ github.run_number }}.apk"
+      - uses: actions/upload-artifact@v4
+        if: steps.firma.outputs.lista == 'si'
+        with: { name: android, path: "*.apk" }
+
+  publicar:
+    needs: [instalador, apk]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: todo, merge-multiple: true }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "v0.1.${{ github.run_number }}" todo/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Atomic Log 0.1.${{ github.run_number }}" --notes "Windows - descarga el .exe y ábrelo. Android - descarga el .apk y ábrelo."

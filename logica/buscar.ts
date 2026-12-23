@@ -65,3 +65,10 @@ export async function portada(o: DeCatalogo | Obra, pedir: Pedir): Promise<strin
     if (va) return va.portada;
   }
 }
+
+/** Primero lo que se llama igual, luego lo que empieza igual y luego lo que lo contiene; a igualdad, como venía. */
+export function ordenar<T extends Obra & { original?: string }>(texto: string, obras: T[]): T[] {
+  const t = normal(texto);
+  const v = (o: T) => Math.max(...[o.titulo, o.original ?? ''].map(x => { const n = normal(x); return n === t ? 3 : n.startsWith(t) ? 2 : (' ' + n).includes(' ' + t) ? 1 : 0; }));
+  return obras.map(o => ({ o, v: v(o) })).sort((a, b) => b.v - a.v).map(x => x.o);
+}

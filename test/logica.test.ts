@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { juntar, leer, vacio } from '../logica/almacen';
-import { buscar, enCatalogo, portada } from '../logica/buscar';
+import { buscar, enCatalogo, ordenar, portada } from '../logica/buscar';
 import { CATALOGO } from '../logica/catalogo';
 import { GENEROS, principales, traducir } from '../logica/generos';
 import { recomendar } from '../logica/gustos';
 import { perfil } from '../logica/perfil';
 import { clave, type Ficha } from '../logica/tipos';
+import { apkNuevo } from '../logica/version';
 
 let n = 0;
 const de = (tipo: string, titulo: string, x: Partial<Ficha> = {}): Ficha => {
@@ -102,4 +103,16 @@ test('pelis y juegos: de Wikipedia, con título en español, cartel y géneros p
 test('de los temas de un libro se quedan los géneros que se repiten', () => {
   assert.deepEqual(principales(['Fantasy fiction', 'Novela fantástica', 'loss (psychology)', 'Adventure', 'Adventure stories']), ['fantasía', 'aventura']);
   assert.deepEqual(principales(['Horror tales']), ['terror']);
+});
+test('al buscar en todo, sale antes lo que se llama igual', () => {
+  const o = (titulo: string, original?: string) => ({ tipo: 'peli' as const, titulo, generos: [], original });
+  assert.deepEqual(ordenar('dune', [o('Lo de Dune'), o('Otra'), o('Dune: Parte dos'), o('Dune')]).map(x => x.titulo), ['Dune', 'Dune: Parte dos', 'Lo de Dune', 'Otra']);
+  assert.equal(ordenar('inception', [o('Inception 2'), o('Origen', 'Inception')])[0].titulo, 'Origen');
+});
+test('versión nueva del móvil: solo si es más nueva y trae APK', () => {
+  const de = (v: string, ...xs: string[]) => ({ tag_name: v, assets: xs.map(name => ({ name, browser_download_url: 'https://github.com/x/' + name })) });
+  assert.deepEqual(apkNuevo(de('v0.1.10', 'a.exe', 'a.apk'), '0.1.9'), { version: '0.1.10', url: 'https://github.com/x/a.apk' });
+  assert.equal(apkNuevo(de('v0.1.9', 'a.apk'), '0.1.9'), null);
+  assert.equal(apkNuevo(de('v0.1.10', 'a.exe'), '0.1.9'), null);
+  assert.equal(apkNuevo({ message: 'Not Found' }, '0.1.9'), null);
 });

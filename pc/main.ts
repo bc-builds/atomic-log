@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, session } from 'electron';
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { Actualizador } from './actualizar';
 
 const demo = process.argv.includes('--demo');
 // la interfaz solo puede preguntar a estas webs
@@ -35,10 +36,17 @@ app.whenReady().then(() => {
   });
   session.defaultSession.setPermissionRequestHandler((_, permiso, listo) => listo(permiso === 'clipboard-sanitized-write'));
 
+  const actualizador = new Actualizador(() => ventana?.webContents.send('novedad', actualizador.lista));
+  ipcMain.handle('version', () => app.getVersion());
+  ipcMain.handle('novedad', () => actualizador.lista);
+  ipcMain.handle('buscarVersion', () => actualizador.buscar().catch((e: Error) => e.message));
+  ipcMain.handle('instalar', () => actualizador.instalar());
+
   Menu.setApplicationMenu(null);
   ventana = new BrowserWindow({ width: 1280, height: 860, minWidth: 380, minHeight: 560, backgroundColor: '#000000', title: 'Atomic Log', icon: join(__dirname, 'ui/icono.png'),
     webPreferences: { preload: join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, additionalArguments: demo ? ['--demo'] : [] } });
   ventana.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   ventana.webContents.on('will-navigate', e => e.preventDefault());
   ventana.loadFile(join(__dirname, 'ui/index.html'));
+  actualizador.empezar();
 });

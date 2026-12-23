@@ -15,7 +15,12 @@ Sin cuentas: la lista se guarda solo en tu aparato. Entre el PC y el móvil se p
 ## Usarla
 
 **Windows:** baja `Atomic-Log-Instalador-….exe` de [Releases](https://github.com/bc-builds/atomic-log/releases/latest) y ábrelo.
-GitHub lo compila, lo prueba y lo publica con cada cambio en `main`.
+GitHub lo compila, lo prueba y lo publica con cada cambio en `main`. Luego se actualiza sola: baja la versión nueva por detrás y la pone al cerrarla.
+
+**Android:** el `.apk` de la misma página. Avisa cuando hay uno nuevo; Android obliga a instalarlo a mano. GitHub lo publica si existe
+el secreto `FIRMA` (el zip con `firma.properties` y el `.jks`, en base64).
+
+Las dos cosas necesitan que el repositorio sea público: en privado, GitHub no deja ver las versiones.
 
 **Desde el código:**
 

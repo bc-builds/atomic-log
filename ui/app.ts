@@ -1,9 +1,10 @@
 import { juntar, leer, vacio, vivas } from '../logica/almacen';
-import { buscar, enCatalogo, portada } from '../logica/buscar';
+import { buscar, enCatalogo, ordenar, portada } from '../logica/buscar';
+import { CATALOGO } from '../logica/catalogo';
 import { GENEROS } from '../logica/generos';
 import { recomendar, type Consejo } from '../logica/gustos';
 import { coma, perfil } from '../logica/perfil';
-import { AUTOR, clave, EN_CURSO, ESTADO, ESTADOS, NOMBRE, normal, PLURAL, TIPOS, type Datos, type Estado, type Ficha, type Obra, type Tipo } from '../logica/tipos';
+import { AUTOR, clave, EN_CURSO, ESTADO, ESTADOS, HECHO, NOMBRE, normal, PLURAL, TIPOS, type Datos, type Estado, type Ficha, type Obra, type Tipo } from '../logica/tipos';
 import { datosDemo } from './demo';
 import * as puente from './puente';
 
@@ -19,7 +20,8 @@ let filtro = { tipo: '' as Tipo | '', estado: '' as Estado | '', texto: '', orde
 let tipoConsejo: Tipo | '' = '';
 let consejos: Consejo[] = [];
 let halladas: Obra[] = [];
-let tipoNuevo: Tipo = 'serie';
+let tipoNuevo: Tipo | '' = '';
+const recien = new Set<string>();   // añadidas sin cerrar el buscador: se pueden quitar con otro toque
 let abierta: { obra: Obra; ficha?: Ficha } | null = null;
 let busqueda = 0;
 
@@ -162,6 +164,7 @@ const ajustes = () => titular('Ajustes') + `<section class="panel caja"><h2>Pasa
   <div class="grupo"><button data-a="exportar">Guardar copia</button><button data-a="importar">Cargar copia</button></div><input type="file" id="archivo" accept=".json,application/json" hidden></section>
   <section class="panel caja"><h2>Descartes</h2><p>${datos.descartes.length ? `Has pasado de ${datos.descartes.length}. Si los recuperas, pueden volver a salir.` : 'No has descartado ninguna recomendación.'}</p>
   ${datos.descartes.length ? '<button data-a="recuperar">Recuperar descartes</button>' : ''}</section>
+  ${version ? `<section class="panel caja"><h2>Versión ${e(version)}</h2><p>Busca versiones nuevas al abrirse y cada hora.</p><button data-a="buscarVersion">Buscar ahora</button></section>` : ''}
   <section class="panel caja"><h2>De dónde sale todo</h2><p>Tu lista se guarda solo en este aparato. Las búsquedas van a TVmaze (series), Open Library (libros) y Wikipedia (pelis y juegos). Las recomendaciones se calculan aquí mismo.</p></section>`;
 
 function pintar(arriba = false) {
@@ -175,37 +178,74 @@ function pintar(arriba = false) {
 const dialogo = $<HTMLDialogElement>('dialogo');
 const cab = (t: string) => `<div class="cab"><h2>${t}</h2><button type="button" data-a="cerrar" aria-label="Cerrar">✕</button></div>`;
 function abrirBuscador() {
-  busqueda++;
-  halladas = [];
-  dialogo.innerHTML = cab('Añadir') + `<div class="dentro" style="padding-bottom:2px">${radios('tipoNuevo', TIPOS.map(t => [t, NOMBRE[t]]), tipoNuevo)}
-    <label style="margin-top:14px">Título<input id="titulo" type="search" autocomplete="off" enterkeyhint="search" autofocus></label></div><div id="halladas"></div>`;
+  recien.clear();
+  dialogo.className = 'buscador';
+  dialogo.innerHTML = `<div class="fijo">${cab('Añadir')}<div class="dentro"><input id="titulo" type="search" autocomplete="off" enterkeyhint="search" placeholder="Título, sin más" aria-label="Título" autofocus>
+    ${radios('tipoNuevo', tipos('Todo'), tipoNuevo)}</div></div><div id="halladas"></div>`;
   if (!dialogo.open) dialogo.showModal();
+  teclear();
+}
+const enLista = (o: Obra) => vivas(datos).find(f => clave(f) === clave(o) && (!f.anio || !o.anio || Math.abs(f.anio - o.anio) <= 1));
+/** Una fila del buscador: un toque la apunta y otro le pone nota, sin salir de ahí. */
+function fila(o: Obra, i: number) {
+  const f = enLista(o);
+  const boton = (s: Estado, t: string) => `<button data-a="marcar" data-i="${i}" data-s="${s}" aria-pressed="${f?.estado === s}">${t}</button>`;
+  return `<li data-fila="${i}">${tapa(o)}<div><b><button class="nombre" data-a="elegir" data-i="${i}">${e(o.titulo)}</button></b><p>${meta(o)}</p>
+    <div class="grupo">${boton('terminado', HECHO[o.tipo])}${boton('curso', EN_CURSO[o.tipo])}${boton('pendiente', 'Pendiente')}</div>
+    ${f && f.estado !== 'pendiente' ? `<div class="grupo puntos" role="group" aria-label="Nota">${Array.from({ length: 10 }, (_, n) => `<button data-a="puntuar" data-i="${i}" data-n="${n + 1}" aria-pressed="${f.nota === n + 1}">${n + 1}</button>`).join('')}</div>` : ''}</div></li>`;
+}
+function repintarFila(i: string, foco: string) {
+  document.querySelector(`[data-fila="${i}"]`)!.outerHTML = fila(halladas[Number(i)], Number(i));
+  document.querySelector<HTMLElement>(`[data-fila="${i}"] ${foco}`)?.focus();
+}
+/** Sin escribir nada: títulos conocidos para llenar la lista a toques. */
+function sugerir() {
+  const libres = CATALOGO.filter(o => (!tipoNuevo || o.tipo === tipoNuevo) && !enLista(o)).map(o => ({ o, r: Math.random() })).sort((a, b) => a.r - b.r);
+  halladas = libres.slice(0, 12).map(x => x.o);
+  $('halladas').innerHTML = `<p class="estado">¿Cuáles conoces? Toca y listo.</p><ul class="halladas">${halladas.map(fila).join('')}</ul>${libres.length > 12 ? '<div class="dentro"><button data-a="otros">Enséñame otros</button></div>' : ''}`;
 }
 let espera = 0;
 function teclear() {
   clearTimeout(espera);
-  const texto = $<HTMLInputElement>('titulo').value.trim(), mia = ++busqueda, tipo = tipoNuevo;
-  const mias = enCatalogo(texto, tipo).map(({ original: _, ...o }) => o);
-  const pinta = (lista: Obra[], dice: string) => {
-    if (mia !== busqueda || !$('halladas')) return;
-    halladas = lista;
-    $('halladas').innerHTML = !texto ? '' : `<ul class="halladas">${lista.map((o, i) => `<li><button data-a="elegir" data-i="${i}">${tapa(o)}<span><b>${e(o.titulo)}</b>${e([o.anio, o.autor, vivas(datos).some(f => clave(f) === clave(o)) && 'ya en tu lista'].filter(Boolean).join(' · '))}</span></button></li>`).join('')}
-      <li><button data-a="amano"><span class="letra" aria-hidden="true">+</span><span><b>Añadir «${e(texto)}» a mano</b>Rellenas tú los datos</span></button></li></ul><p class="estado" role="status">${dice}</p>`;
-  };
-  if (texto.length < 2) return pinta(mias, '');
-  pinta(mias, 'Buscando…');
+  const texto = $<HTMLInputElement>('titulo').value.trim(), mia = ++busqueda;
+  const cuales = tipoNuevo ? [tipoNuevo] : [...TIPOS];
+  dialogo.scrollTop = 0;
+  if (!texto) return sugerir();
+  const mias = ordenar(texto, cuales.flatMap(t => enCatalogo(texto, t)));
+  halladas = mias.slice(0, 8);
+  $('halladas').innerHTML = `<ul class="halladas">${halladas.map(fila).join('')}</ul><p class="estado" role="status"></p>
+    <div class="dentro amano"><p>¿No sale? Añade «${e(texto)}» a mano:</p><div class="grupo">${cuales.map(t => `<button data-a="amano" data-t="${t}">${NOMBRE[t]}</button>`).join('')}</div></div>`;
+  if (texto.length < 2) return;
+  const dice = (t: string) => { dialogo.querySelector('.estado')!.textContent = t; };
+  dice('Buscando…');
   espera = window.setTimeout(async () => {
-    try {
-      const r = await buscar(texto, tipo, puente.pedir);
-      const claves = new Set(r.map(clave));
-      pinta([...r, ...mias.filter(o => !claves.has(clave(o)))], r.length ? '' : 'No sale nada más. Prueba con el título original o añádelo a mano.');
-    } catch { pinta(mias, 'No se ha podido buscar en internet. Puedes añadirlo a mano.'); }
-  }, 450);
+    const fallan: Tipo[] = [];
+    let llegadas: Obra[] = [];
+    // lo que ya se ve no se mueve de sitio, para no tocar otra cosa sin querer: lo nuevo va debajo
+    const soltar = () => {
+      if (mia !== busqueda) return;
+      for (const o of ordenar(texto, llegadas)) {
+        const i = halladas.findIndex(x => clave(x) === clave(o) && (!x.anio || !o.anio || Math.abs(x.anio - o.anio) <= 1));
+        if (i < 0) { halladas.push(o); dialogo.querySelector('ul.halladas')!.insertAdjacentHTML('beforeend', fila(o, halladas.length - 1)); }
+        else if (!halladas[i].portada && o.portada) { halladas[i] = { ...halladas[i], portada: o.portada }; dialogo.querySelector(`[data-fila="${i}"] .tapa`)!.outerHTML = tapa(halladas[i]); }
+      }
+      llegadas = [];
+    };
+    let abierto = false;
+    const todas = Promise.all(cuales.map(t => buscar(texto, t, puente.pedir).then(r => { llegadas.push(...r.slice(0, tipoNuevo ? 12 : 5)); if (abierto) soltar(); }, () => { fallan.push(t); })));
+    await Promise.race([todas, new Promise(r => setTimeout(r, 1500))]);   // las rápidas salen juntas y ordenadas
+    abierto = true;
+    soltar();
+    await todas;
+    if (mia !== busqueda) return;
+    dice(fallan.length ? `No he podido buscar ${fallan.map(t => PLURAL[t].toLowerCase()).join(', ')} en internet.` : halladas.length ? '' : 'No sale nada. Prueba con el título original.');
+  }, 400);
 }
 
 /* ---- ficha ---- */
 function abrirFicha(obra: Obra, ficha?: Ficha, estado?: Estado) {
   busqueda++;
+  dialogo.className = '';
   abierta = { obra, ficha };
   const f: Partial<Ficha> = ficha ?? {}, t = obra.tipo;
   const campo = (n: string, texto: string, v: unknown, x = 'type="number" inputmode="numeric" min="0"') => `<label>${texto}<input name="${n}" value="${e(v)}" ${x}></label>`;
@@ -246,6 +286,13 @@ function avisar(t: string) {
   reloj = window.setTimeout(() => { $('aviso').hidden = true; }, 4000);
 }
 
+let novedad: puente.Novedad | null = null, version = '';
+function hayNovedad(n: puente.Novedad) {
+  novedad = n;
+  $('novedad').innerHTML = `<p>Hay versión nueva: ${e(n.version)}</p><button data-a="actualizar">${n.boton}</button>`;
+  $('novedad').hidden = false;
+}
+
 /* ---- acciones ---- */
 const deId = (el: HTMLElement) => vivas(datos).find(f => f.id === el.dataset.id)!;
 const ACCIONES: Record<string, (el: HTMLElement) => unknown> = {
@@ -264,8 +311,23 @@ const ACCIONES: Record<string, (el: HTMLElement) => unknown> = {
     document.querySelector<HTMLElement>(`[data-a=mas][data-id="${CSS.escape(f.id)}"]`)?.focus();
     avisar(`${f.titulo}: ${avance(f)}`);
   },
-  elegir: el => { const o = halladas[Number(el.dataset.i)], ya = vivas(datos).find(f => clave(f) === clave(o) && (!f.anio || !o.anio || f.anio === o.anio)); abrirFicha(ya ?? o, ya); },
-  amano: () => abrirFicha({ tipo: tipoNuevo, titulo: $<HTMLInputElement>('titulo').value.trim(), generos: [] }),
+  elegir: el => { const o = halladas[Number(el.dataset.i)], ya = enLista(o); abrirFicha(ya ?? o, ya); },
+  otros: () => { sugerir(); dialogo.scrollTop = 0; },
+  marcar: el => {
+    const { i, s } = el.dataset, o = halladas[Number(i)], ya = enLista(o);
+    if (ya?.estado === s) {
+      if (!recien.has(ya!.id)) return;
+      poner({ ...ya!, borrada: true });
+    } else if (ya) poner(conFechas({ ...ya, estado: s as Estado }));
+    else { const f = nueva(o, s as Estado); recien.add(f.id); poner(f); }
+    repintarFila(i!, `[data-s=${s}]`);
+  },
+  puntuar: el => {
+    const { i, n } = el.dataset, f = enLista(halladas[Number(i)])!;
+    poner({ ...f, nota: f.nota === Number(n) ? undefined : Number(n) });
+    repintarFila(i!, `[data-n="${n}"]`);
+  },
+  amano: el => abrirFicha({ tipo: el.dataset.t as Tipo, titulo: $<HTMLInputElement>('titulo').value.trim(), generos: [] }),
   borrar: el => {
     if (!el.dataset.seguro) { el.dataset.seguro = '1'; el.textContent = '¿Seguro? Borrar'; return; }
     poner({ ...abierta!.ficha!, borrada: true });
@@ -284,6 +346,8 @@ const ACCIONES: Record<string, (el: HTMLElement) => unknown> = {
   recuperar: () => { datos.descartes = []; guardar(); pintar(); avisar('Recuperados.'); },
   compartir: async () => { if (await puente.compartir(textoPerfil()) === 'copiado') avisar('Copiado. Pégalo donde quieras.'); },
   exportar: async () => { if (await puente.exportar(`atomic-log-${hoy()}.json`, JSON.stringify(datos))) avisar('Copia guardada.'); },
+  actualizar: () => novedad?.poner(),
+  buscarVersion: async () => avisar(await puente.buscarVersion(hayNovedad)),
   importar: () => $('archivo').click(),
 };
 addEventListener('click', async ev => {
@@ -296,6 +360,7 @@ addEventListener('click', async ev => {
   try { await ACCIONES[el.dataset.a!](el); } catch (err) { console.error(err); avisar('Eso no ha salido. Prueba otra vez.'); }
 });
 addEventListener('submit', ev => { ev.preventDefault(); guardarFicha(ev.target as HTMLFormElement); });
+addEventListener('keydown', ev => { if (ev.key === 'Enter' && (ev.target as HTMLElement).id === 'titulo') (ev.target as HTMLElement).blur(); });   // esconde el teclado del móvil
 addEventListener('input', ev => {
   const t = ev.target as HTMLInputElement;
   if (t.id === 'titulo') teclear();
@@ -303,7 +368,7 @@ addEventListener('input', ev => {
 });
 addEventListener('change', async ev => {
   const t = ev.target as HTMLInputElement;
-  if (t.name === 'tipoNuevo') { tipoNuevo = t.value as Tipo; teclear(); $('titulo').focus(); }
+  if (t.name === 'tipoNuevo') { tipoNuevo = t.value as Tipo; teclear(); }
   if (t.name === 'tipoConsejo') { tipoConsejo = t.value as Tipo; pintar(); foco(t); }
   if (t.closest('#vista .filtros') && (t.name === 'tipo' || t.name === 'estado')) { (filtro as any)[t.name] = t.value; $('resultado').innerHTML = resultado(); void traerFotos(); }
   if (t.id === 'orden') { filtro.orden = t.value; $('resultado').innerHTML = resultado(); }
@@ -336,6 +401,8 @@ puente.alVolver(() => {
     const json = await puente.leer();
     if (json) try { datos = leer(json); } catch { roto = true; await puente.apartar(); }
   }
+  version = await puente.version();
   pintar();
+  puente.vigilar(hayNovedad);
   if (roto) avisar('No he podido leer tu lista. La he dejado aparte sin tocarla y empiezas con una vacía.');
 })();

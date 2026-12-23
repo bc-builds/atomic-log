@@ -2,9 +2,10 @@ import { App } from '@capacitor/app';
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
+import { apkNuevo } from '../logica/version';
 
 /** Lo que cambia entre el PC (Electron), el móvil (Capacitor) y un navegador. El resto de la app no lo sabe. */
-interface Pc { leer(): Promise<string | null>; guardar(json: string): Promise<void>; apartar(): Promise<void>; pedir(url: string): Promise<any>; exportar(nombre: string, json: string): Promise<boolean>; demo: boolean }
+interface Pc { leer(): Promise<string | null>; guardar(json: string): Promise<void>; apartar(): Promise<void>; pedir(url: string): Promise<any>; exportar(nombre: string, json: string): Promise<boolean>; version(): Promise<string>; novedad(): Promise<string>; buscarVersion(): Promise<string>; instalar(): Promise<void>; alHaberNovedad(f: (v: string) => void): void; demo: boolean }
 const pc = (window as any).pc as Pc | undefined;
 const movil = Capacitor.isNativePlatform();
 export const demo = pc?.demo ?? new URLSearchParams(location.search).has('demo');
@@ -57,3 +58,34 @@ export const compartir = async (text: string): Promise<'compartido' | 'copiado' 
 };
 
 export const alVolver = (f: () => boolean) => { if (movil) App.addListener('backButton', () => { if (!f()) App.exitApp(); }); };
+
+/* ---- versiones nuevas: en Windows se baja sola y se pone al cerrar; Android obliga a que la instales tú ---- */
+export interface Novedad { version: string; boton: string; poner: () => void }
+export const version = async () => pc ? pc.version() : movil ? (await App.getInfo()).version : '';
+const enPc = (v: string): Novedad => ({ version: v, boton: 'Reiniciar y poner', poner: () => void pc!.instalar() });
+async function enMovil(): Promise<Novedad | null> {
+  const n = apkNuevo(await una('https://api.github.com/repos/bc-builds/atomic-log/releases/latest'), await version());
+  return n && { version: n.version, boton: 'Bajar', poner: () => { window.open(n.url, '_blank'); } };   // lo baja el navegador del móvil
+}
+export function vigilar(f: (n: Novedad) => void) {
+  if (demo) return;
+  if (pc) {
+    pc.alHaberNovedad(v => f(enPc(v)));
+    void pc.novedad().then(v => { if (v) f(enPc(v)); });
+  } else if (movil) {
+    let ultima = 0;
+    const mirar = () => { if (Date.now() - ultima > 3_600_000) { ultima = Date.now(); enMovil().then(n => { if (n) f(n); }, () => { ultima = 0; }); } };
+    mirar();
+    App.addListener('resume', mirar);
+  }
+}
+/** Lo que se dice al pulsar «Buscar ahora». */
+export async function buscarVersion(f: (n: Novedad) => void): Promise<string> {
+  if (pc) return pc.buscarVersion();
+  if (!movil) return 'Solo se actualiza la app instalada.';
+  try {
+    const n = await enMovil();
+    if (n) f(n);
+    return n ? `Hay una nueva: la ${n.version}.` : 'Tienes la última versión.';
+  } catch { return 'No he podido mirar si hay versión nueva. Prueba más tarde.'; }
+}

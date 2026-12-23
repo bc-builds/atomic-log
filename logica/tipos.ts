@@ -27,6 +27,8 @@ export const AUTOR: Record<Tipo, string> = { serie: 'Creador', peli: 'Dirección
 export const ESTADO: Record<Estado, string> = { curso: 'En curso', pendiente: 'Pendiente', terminado: 'Terminado', abandonado: 'Abandonado' };
 export const EN_CURSO: Record<Tipo, string> = { serie: 'Viendo', peli: 'Viendo', libro: 'Leyendo', juego: 'Jugando' };
 
+export const HECHO: Record<Tipo, string> = { serie: 'Vista', peli: 'Vista', libro: 'Leído', juego: 'Jugado' };
+
 const llano = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 export const normal = (s: string) => llano(s).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 export const clave = (o: { tipo: Tipo; titulo: string }) => o.tipo + '|' + normal(o.titulo);
