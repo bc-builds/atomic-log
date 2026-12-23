@@ -19,7 +19,7 @@ jobs:
       - run: npm ci
       - run: npm run tipos
       - run: npm test
-      - run: npm version "0.1.${{ github.run_number }}" --no-git-tag-version
+      - run: npm version "0.2.${{ github.run_number }}" --no-git-tag-version
       - run: npm run dist -- --publish never
 
       - name: Montar una versión vieja para probar la actualización
@@ -42,7 +42,7 @@ jobs:
 
       - name: Actualizar de la versión vieja a la nueva
         shell: pwsh
-        run: ./probar-actualizacion.ps1 "0.1.${{ github.run_number }}"
+        run: ./probar-actualizacion.ps1 "0.2.${{ github.run_number }}"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -83,7 +83,7 @@ jobs:
         working-directory: android
         run: |
           ./gradlew assembleRelease --console=plain -Pcompilacion=${{ github.run_number }}
-          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/Atomic-Log-0.1.${{ github.run_number }}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/Atomic-Log-0.2.${{ github.run_number }}.apk"
       - uses: actions/upload-artifact@v4
         if: steps.firma.outputs.lista == 'si'
         with: { name: android, path: "*.apk" }
@@ -97,4 +97,4 @@ jobs:
         with: { path: todo, merge-multiple: true }
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "v0.1.${{ github.run_number }}" todo/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Atomic Log 0.1.${{ github.run_number }}" --notes "Windows - descarga el .exe y ábrelo. Android - descarga el .apk y ábrelo."
+        run: gh release create "v0.2.${{ github.run_number }}" todo/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Atomic Log 0.2.${{ github.run_number }}" --notes "Windows - descarga el .exe y ábrelo. Android - descarga el .apk y ábrelo."

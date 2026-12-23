@@ -1,7 +1,7 @@
 {
   "name": "atomic-log",
   "productName": "Atomic Log",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Tus series, películas, libros y juegos en un solo sitio",
   "author": "bc-builds",
   "private": true,
