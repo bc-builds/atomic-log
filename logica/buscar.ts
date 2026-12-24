@@ -1,6 +1,7 @@
 import { CATALOGO, type DeCatalogo } from './catalogo';
 import { principales, traducir } from './generos';
 import { clave, normal, type Obra, type Tipo } from './tipos';
+import { deTmdb } from './tmdb';
 
 export type Pedir = (url: string) => Promise<any>;
 const q = encodeURIComponent;
@@ -14,7 +15,7 @@ export function enCatalogo(texto: string, tipo: Tipo): DeCatalogo[] {
 }
 
 /** Si la conocemos, el título en español y los géneros salen del catálogo: son mejores que los de las webs. */
-function afinar(o: Obra): Obra {
+export function afinar<T extends Obra>(o: T): T {
   const mio = CATALOGO.find(c => c.tipo === o.tipo && [c.titulo, c.original].some(t => t && normal(t) === normal(o.titulo))
     && (!c.anio || !o.anio || Math.abs(c.anio - o.anio) <= 1));
   return mio ? { ...o, titulo: mio.titulo, generos: mio.generos, autor: mio.autor ?? o.autor } : o;
@@ -50,19 +51,23 @@ async function wikipedia(texto: string, tipo: 'juego' | 'peli', pedir: Pedir): P
   });
 }
 
+/** TMDB trae títulos y carteles en español; si no hay clave o falla, Wikipedia. */
+const pelis = (texto: string, pedir: Pedir): Promise<Obra[]> =>
+  pedir(`tmdb:search/movie?texto=${q(texto)}`).then(r => r.results.slice(0, 12).map((x: any) => deTmdb(x, 'peli'))).catch(() => wikipedia(texto, 'peli', pedir));
+
 export async function buscar(texto: string, tipo: Tipo, pedir: Pedir): Promise<Obra[]> {
-  const r = tipo === 'serie' ? await series(texto, pedir) : tipo === 'libro' ? await libros(texto, pedir) : await wikipedia(texto, tipo, pedir);
+  const r = tipo === 'serie' ? await series(texto, pedir) : tipo === 'libro' ? await libros(texto, pedir) : tipo === 'peli' ? await pelis(texto, pedir) : await wikipedia(texto, tipo, pedir);
   const vistas = new Set<string>();
   return r.map(o => afinar({ ...o, titulo: o.titulo.replace(/\s+/g, ' ').trim() })).filter(o => { const k = clave(o) + (o.anio ?? ''); return !vistas.has(k) && vistas.add(k); });
 }
 
-/** Portada para algo del catálogo, que no las lleva dentro. */
-export async function portada(o: DeCatalogo | Obra, pedir: Pedir): Promise<string | undefined> {
+/** La ficha de internet de algo que ya conocemos, para sacarle la portada y los géneros. */
+export async function encontrar(o: DeCatalogo | Obra, pedir: Pedir): Promise<Obra | undefined> {
   const nombres = [o.titulo, (o as DeCatalogo).original].filter(Boolean).map(t => normal(t!));
   for (const t of [...new Set([(o as DeCatalogo).original ?? o.titulo, o.titulo])]) {
     const r = await buscar(o.tipo === 'libro' && o.autor ? `${t} ${o.autor}` : t, o.tipo, pedir).catch(() => []);
-    const va = r.find(x => x.portada && nombres.includes(normal(x.titulo)) && (o.tipo === 'libro' || !o.anio || !x.anio || Math.abs(x.anio - o.anio) <= 1));
-    if (va) return va.portada;
+    const va = r.find(x => x.portada && [x.titulo, (x as DeCatalogo).original].some(t => t && nombres.includes(normal(t))) && (o.tipo === 'libro' || !o.anio || !x.anio || Math.abs(x.anio - o.anio) <= 1));
+    if (va) return va;
   }
 }
 

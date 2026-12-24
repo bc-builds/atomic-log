@@ -1,12 +1,17 @@
-import { juntar, leer, vacio, vivas } from '../logica/almacen';
-import { buscar, enCatalogo, ordenar, portada } from '../logica/buscar';
+import { descartes, juntar, leer, mismaObra, vacio, vivas } from '../logica/almacen';
+import { buscar, encontrar, enCatalogo, ordenar } from '../logica/buscar';
 import { CATALOGO } from '../logica/catalogo';
 import { GENEROS } from '../logica/generos';
 import { recomendar, type Consejo } from '../logica/gustos';
+import { elegir, encaja, GANAS, RATOS, type Ganas, type Rato } from '../logica/hoy';
+import { codigoNuevo, limpiar, Nube, SinCopia } from '../logica/nube';
 import { coma, perfil } from '../logica/perfil';
 import { AUTOR, clave, EN_CURSO, ESTADO, ESTADOS, HECHO, NOMBRE, normal, PLURAL, TIPOS, type Datos, type Estado, type Ficha, type Obra, type Tipo } from '../logica/tipos';
+import { aprender, vecinas, type Memoria } from '../logica/tmdb';
+import { abrirZip, completada, deArchivos, deSteam, novedades, type Traida } from '../logica/traer';
 import { datosDemo } from './demo';
 import * as puente from './puente';
+import * as red from './red';
 
 type Vista = 'inicio' | 'coleccion' | 'consejos' | 'perfil' | 'ajustes';
 const VISTAS: [Vista, string][] = [['inicio', 'Inicio'], ['coleccion', 'Lista'], ['consejos', 'Para ti'], ['perfil', 'Perfil'], ['ajustes', 'Ajustes']];
@@ -31,7 +36,10 @@ function guardar() {
   if (puente.demo) return;
   const json = JSON.stringify(datos);
   cola = cola.then(() => puente.guardar(json)).catch(() => avisar('No se ha podido guardar. ¿Queda sitio en el disco?'));
+  clearTimeout(luego);
+  luego = window.setTimeout(() => void sincronizar(), 2000);
 }
+let luego = 0;
 function poner(f: Ficha) {
   f.mod = Date.now();
   const i = datos.fichas.findIndex(x => x.id === f.id);
@@ -46,7 +54,49 @@ function conFechas(f: Ficha): Ficha {
 const nueva = (o: Obra, estado: Estado): Ficha => conFechas({ tipo: o.tipo, titulo: o.titulo, anio: o.anio, autor: o.autor, generos: o.generos,
   portada: o.portada ?? fotos[clave(o)], id: crypto.randomUUID(), estado, creada: Date.now(), mod: 0 });
 
-/* ---- portadas de las recomendaciones: se buscan de una en una y se recuerdan ---- */
+/* ---- sincronizar: al abrir, al volver, al cambiar algo y cada dos minutos ---- */
+let nube: Nube | null = null, estadoNube = '', enMarcha: Promise<void> | null = null, otraVez = false;
+function ponerNube(n: Nube | null) {
+  nube = n;
+  estadoNube = '';
+  if (n) localStorage.setItem('nube', n.codigo); else localStorage.removeItem('nube');
+}
+function sincronizar(): Promise<void> {
+  if (!nube || puente.demo) return Promise.resolve();
+  if (enMarcha) { otraVez = true; return enMarcha; }
+  const n = nube;
+  return enMarcha = (async () => {
+    try {
+      await n.sincronizar(() => datos, d => { if (nube !== n) return; datos = d; const json = JSON.stringify(d); cola = cola.then(() => puente.guardar(json)).catch(() => {}); refrescar(); });
+      estadoNube = `Al día a las ${new Date().toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })}.`;
+    } catch (err) {
+      if (err instanceof SinCopia && nube === n) { ponerNube(null); refrescar(); avisar('La copia de la nube se ha borrado desde otro aparato. Tu lista sigue aquí.'); }
+      else estadoNube = 'Ahora no hay conexión con la nube. Se guarda aquí y lo vuelvo a intentar solo.';
+    }
+    if ($('estadoNube')) $('estadoNube').textContent = estadoNube;
+    enMarcha = null;
+    if (otraVez) { otraVez = false; void sincronizar(); }
+  })();
+}
+/** Pinta lo que ha llegado de fuera sin quitarte lo que estés escribiendo. */
+function refrescar() {
+  if (dialogo.open) return;   // al cerrarlo ya se pinta
+  if (document.activeElement?.id === 'busca') $('resultado').innerHTML = resultado();
+  else if (!document.activeElement?.matches('#vista input')) pintar();
+}
+
+/* ---- lo que TMDB sabe de lo que te gusta ---- */
+const memoria: Memoria = JSON.parse(localStorage.getItem('tmdb') ?? '{}');
+let aprendiendo = false;
+async function aprenderGustos() {
+  if (aprendiendo || puente.demo) return;
+  aprendiendo = true;
+  try { if (await aprender(vivas(datos), memoria, puente.pedir)) { localStorage.setItem('tmdb', JSON.stringify(memoria)); if (vista === 'consejos') refrescar(); } } catch { /* sin conexión o sin clave: queda el catálogo */ }
+  aprendiendo = false;
+}
+const aconsejar = (x: { tipo?: Tipo; cuantas?: number } = {}) => recomendar(vivas(datos), descartes(datos), { ...x, vecinas: vecinas(memoria) });
+
+/* ---- portadas y géneros que faltan: se buscan de uno en uno y se recuerdan ---- */
 const fotos: Record<string, string> = JSON.parse(localStorage.getItem('portadas') ?? '{}');
 let buscandoFotos = false;
 async function traerFotos() {
@@ -56,12 +106,18 @@ async function traerFotos() {
   for (let el; (el = [...document.querySelectorAll<HTMLElement>('[data-foto]')].find(x => !probadas.has(x.dataset.foto!)));) {
     const k = el.dataset.foto!;
     probadas.add(k);
-    const obra = consejos.find(c => clave(c.obra) === k)?.obra ?? vivas(datos).find(f => clave(f) === k);
+    const mia = vivas(datos).find(f => clave(f) === k), obra = consejos.find(c => clave(c.obra) === k)?.obra ?? mia;
     if (!obra || k in fotos) continue;
     let fallo = false;
-    const url = await portada(obra, u => puente.pedir(u).catch(err => { fallo = true; throw err; }));
-    if (!url && fallo) break;   // sin conexión o vamos muy rápido: otro día
-    fotos[k] = url ?? '';
+    const va = await encontrar(obra, u => puente.pedir(u).catch(err => { if (!u.startsWith('tmdb:')) fallo = true; throw err; }));
+    if (!va && fallo) break;   // sin conexión o vamos muy rápido: otro día
+    const url = obra.portada ? undefined : va?.portada;
+    fotos[k] = obra.portada || va?.portada || '';
+    const ahora = mia && vivas(datos).find(f => f.id === mia.id);
+    if (ahora && !ahora.generos.length && va?.generos.length) {   // sin géneros no cuenta para el perfil ni las recomendaciones
+      Object.assign(ahora, { generos: va.generos, autor: ahora.autor ?? va.autor, anio: ahora.anio ?? va.anio, mod: ahora.mod + 1 });
+      guardar();
+    }
     localStorage.setItem('portadas', JSON.stringify(fotos));
     if (url) for (const x of document.querySelectorAll<HTMLElement>('[data-foto]')) if (x.dataset.foto === k) x.insertAdjacentHTML('beforeend', imagen(url));
     await new Promise(r => setTimeout(r, 400));
@@ -73,7 +129,7 @@ async function traerFotos() {
 const imagen = (url: string) => `<span class="foto"><img src="${e(url)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>`;
 function tapa(o: Obra) {
   const url = o.portada ?? fotos[clave(o)];
-  return `<div class="tapa" aria-hidden="true"${url === undefined ? ` data-foto="${e(clave(o))}"` : ''}><span class="letra"><b>${e([...o.titulo.replace(/^[¡¿\s]+/, '')][0])}</b></span>${url ? imagen(url) : ''}</div>`;
+  return `<div class="tapa" aria-hidden="true"${url === undefined || (!o.generos.length && !(clave(o) in fotos)) ? ` data-foto="${e(clave(o))}"` : ''}><span class="letra"><b>${e([...o.titulo.replace(/^[¡¿\s]+/, '')][0])}</b></span>${url ? imagen(url) : ''}</div>`;
 }
 const meta = (o: Obra) => e([NOMBRE[o.tipo], o.anio, o.autor].filter(Boolean).join(' · '));
 function avance(f: Ficha) {
@@ -95,7 +151,7 @@ function motivo(c: Consejo) {
   const [f, g] = c.por;
   const t = `<b>${e(f.titulo)}</b>`;
   const que = f.estado === 'curso' && !f.nota ? `Estás con ${t}` : f.nota ? `Le pusiste un ${f.nota} a ${t}` : `Terminaste ${t}`;
-  return `${que}${g ? ` y te va <b>${e(g.titulo)}</b>` : ''}. ${c.mismoAutor ? `También de ${e(c.obra.autor)}.` : c.comunes.length ? `En común: ${e(c.comunes.join(', '))}.` : ''}`;
+  return `${que}${g ? ` y te va <b>${e(g.titulo)}</b>` : ''}. ${c.vecina ? 'Suele gustar a la misma gente.' : c.mismoAutor ? `También de ${e(c.obra.autor)}.` : c.comunes.length ? `En común: ${e(c.comunes.join(', '))}.` : ''}`;
 }
 const consejo = (c: Consejo, i: number) => `<li class="obra">${tapa(c.obra)}<div class="cuerpo"><h2>${e(c.obra.titulo)}</h2><p>${meta(c.obra)}</p><p>${motivo(c)}</p>
   <div class="pie"><div class="grupo"><button data-a="apuntar" data-i="${i}">Lo quiero</button><button data-a="conozco" data-i="${i}">Lo conozco</button><button data-a="descartar" data-i="${i}">Paso</button></div></div></div></li>`;
@@ -109,10 +165,11 @@ const vacioCon = (t: string) => `<div class="vacio caja"><p>${t}</p><p><button d
 /* ---- vistas ---- */
 function inicio() {
   const fs = vivas(datos), curso = fs.filter(f => f.estado === 'curso').sort((a, b) => b.mod - a.mod);
-  consejos = recomendar(fs, datos.descartes, { cuantas: 3 });
+  consejos = aconsejar({ cuantas: 3 });
   if (!fs.length) return titular('Apúntalo todo') + `<div class="vacio caja"><p>Series, pelis, libros y juegos: lo que has terminado, lo que tienes a medias y lo que quieres empezar.</p>
-    <p>Ponles nota y con eso te hago un perfil y te recomiendo qué viene después.</p><p><button class="lleno" data-a="anadir">+ Añadir lo primero</button></p></div>`;
+    <p>Ponles nota y con eso te hago un perfil y te recomiendo qué viene después.</p><div class="grupo"><button class="lleno" data-a="anadir">+ Añadir lo primero</button><button data-a="ir" data-v="ajustes">Ya tengo una lista</button></div></div>`;
   return titular('¿Seguimos?') +
+    (fs.some(f => f.estado === 'pendiente' || f.estado === 'curso') ? `<p><button class="lleno grande" data-a="hoy">¿Qué hago hoy?</button></p>` : '') +
     `<section><h2 class="titulo banda">Con esto estás ahora</h2>${curso.length ? `<ul class="lista">${curso.map(f => tarjeta(f, true)).join('')}</ul>` : vacioCon('No tienes nada a medias.')}</section>` +
     (consejos.length ? `<section><h2 class="titulo banda">Para ti</h2><ul class="lista">${consejos.map(consejo).join('')}</ul></section>` : '');
 }
@@ -134,7 +191,8 @@ const coleccion = () => titular('Tu lista') + `<div class="filtros">${radios('ti
   <div id="resultado">${resultado()}</div>`;
 
 function paraTi() {
-  consejos = recomendar(vivas(datos), datos.descartes, { tipo: tipoConsejo || undefined });
+  consejos = aconsejar({ tipo: tipoConsejo || undefined });
+  void aprenderGustos();
   return titular('Para ti') + `<div class="filtros">${radios('tipoConsejo', tipos('De todo'), tipoConsejo)}</div>` +
     (consejos.length ? `<ul class="lista">${consejos.map(consejo).join('')}</ul>` : vacioCon('Apunta algo que te haya gustado y ponle nota: de ahí salen las recomendaciones.'));
 }
@@ -159,13 +217,25 @@ function textoPerfil() {
     ...(p.mejores.length ? ['', 'Te recomiendo:', ...p.mejores.map(f => `- ${f.titulo} (${NOMBRE[f.tipo].toLowerCase()}): ${f.nota}`)] : [])].join('\n');
 }
 
-const ajustes = () => titular('Ajustes') + `<section class="panel caja"><h2>Pasar tu lista entre el PC y el móvil</h2>
-  <p>Guarda una copia aquí, mándatela y cárgala en el otro. No se pisa nada: se juntan las dos y de cada ficha se queda la última que tocaste.</p>
-  <div class="grupo"><button data-a="exportar">Guardar copia</button><button data-a="importar">Cargar copia</button></div><input type="file" id="archivo" accept=".json,application/json" hidden></section>
-  <section class="panel caja"><h2>Descartes</h2><p>${datos.descartes.length ? `Has pasado de ${datos.descartes.length}. Si los recuperas, pueden volver a salir.` : 'No has descartado ninguna recomendación.'}</p>
-  ${datos.descartes.length ? '<button data-a="recuperar">Recuperar descartes</button>' : ''}</section>
-  ${version ? `<section class="panel caja"><h2>Versión ${e(version)}</h2><p>Busca versiones nuevas al abrirse y cada hora.</p><button data-a="buscarVersion">Buscar ahora</button></section>` : ''}
-  <section class="panel caja"><h2>De dónde sale todo</h2><p>Tu lista se guarda solo en este aparato. Las búsquedas van a TVmaze (series), Open Library (libros) y Wikipedia (pelis y juegos). Las recomendaciones se calculan aquí mismo.</p></section>`;
+const panel = (t: string, dentro: string) => `<section class="panel caja"><h2>${t}</h2>${dentro}</section>`;
+const ajustes = () => titular('Ajustes') + panel('Sincronizar PC y móvil', nube
+    ? `<p>Pon este código en tu otro aparato y tendrás siempre la misma lista en los dos:</p><p class="codigo">${nube.codigo}</p>
+      <p>Quien tenga el código puede ver y cambiar tu lista. Guárdalo: si lo pierdes, nadie lo puede recuperar.</p><p id="estadoNube" role="status">${e(estadoNube)}</p>
+      <div class="grupo"><button data-a="copiarCodigo">Copiar código</button><button data-a="sincroAhora">Sincronizar ahora</button><button data-a="desconectar">Desconectar este aparato</button><button data-a="borrarNube">Borrar de la nube</button></div>`
+    : `<p>Sin cuentas ni contraseñas: un código une tus aparatos. Tu lista viaja cifrada y solo se abre con él.</p>
+      <div class="grupo"><button class="lleno" data-a="crearNube">Crear mi código</button></div>
+      <form id="unir" class="enlinea"><label>¿Ya tienes uno?<input id="codigo" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX"></label><button>Unir</button></form>`)
+  + panel('Traer lo que ya tienes', `<form id="steam" class="enlinea"><label>Steam: tu nombre de perfil o su dirección<input id="usuario" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="steamcommunity.com/id/…"></label><button>Traer juegos</button></form>
+    <p>En Steam, Perfil → Editar → Privacidad, «Detalles de los juegos» tiene que estar en público.</p>
+    <p><b>Letterboxd:</b> Settings → Data → Export your data. <b>Goodreads:</b> My Books → Import and export → Export Library. Elige aquí el archivo tal cual, el .zip o el .csv.</p>
+    <button data-a="elegirCsv">Elegir archivo</button><input type="file" id="csv" accept=".csv,.zip,text/csv,application/zip,text/comma-separated-values" multiple hidden>`)
+  + panel('Copia de seguridad', `<p>Un archivo con toda tu lista. Al cargarlo no se pisa nada: se juntan las dos y de cada ficha se queda la última que tocaste.</p>
+    <div class="grupo"><button data-a="exportar">Guardar copia</button><button data-a="importar">Cargar copia</button></div><input type="file" id="archivo" accept=".json,application/json" hidden>`)
+  + panel('Descartes', `<p>${descartes(datos).length ? `Has pasado de ${descartes(datos).length}. Si los recuperas, pueden volver a salir.` : 'No has descartado ninguna recomendación.'}</p>${descartes(datos).length ? '<button data-a="recuperar">Recuperar descartes</button>' : ''}`)
+  + (version ? panel(`Versión ${e(version)}`, '<p>Busca versiones nuevas al abrirse y cada hora.</p><button data-a="buscarVersion">Buscar ahora</button>') : '')
+  + panel('De dónde sale todo', `<p>Tu lista se guarda en este aparato y, si creas un código, cifrada en la nube. Las búsquedas van a TVmaze (series), TMDB y Wikipedia (pelis), Open Library (libros) y Wikipedia (juegos).
+    Para recomendarte, a TMDB se le pregunta por los títulos de las series y pelis que más te gustan, sin decir quién eres.</p>
+    <p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p>`);
 
 function pintar(arriba = false) {
   $('nav').innerHTML = VISTAS.map(([v, t]) => `<button data-a="ir" data-v="${v}"${v === vista ? ' aria-current="page"' : ''}>${t}</button>`).join('');
@@ -185,7 +255,7 @@ function abrirBuscador() {
   if (!dialogo.open) dialogo.showModal();
   teclear();
 }
-const enLista = (o: Obra) => vivas(datos).find(f => clave(f) === clave(o) && (!f.anio || !o.anio || Math.abs(f.anio - o.anio) <= 1));
+const enLista = (o: Obra) => vivas(datos).find(f => mismaObra(f, o));
 /** Una fila del buscador: un toque la apunta y otro le pone nota, sin salir de ahí. */
 function fila(o: Obra, i: number) {
   const f = enLista(o);
@@ -225,7 +295,7 @@ function teclear() {
     const soltar = () => {
       if (mia !== busqueda) return;
       for (const o of ordenar(texto, llegadas)) {
-        const i = halladas.findIndex(x => clave(x) === clave(o) && (!x.anio || !o.anio || Math.abs(x.anio - o.anio) <= 1));
+        const i = halladas.findIndex(x => mismaObra(x, o));
         if (i < 0) { halladas.push(o); dialogo.querySelector('ul.halladas')!.insertAdjacentHTML('beforeend', fila(o, halladas.length - 1)); }
         else if (!halladas[i].portada && o.portada) { halladas[i] = { ...halladas[i], portada: o.portada }; dialogo.querySelector(`[data-fila="${i}"] .tapa`)!.outerHTML = tapa(halladas[i]); }
       }
@@ -274,6 +344,86 @@ function guardarFicha(form: HTMLFormElement) {
   poner(f);
   dialogo.close();
   avisar(`${f.titulo}: guardado.`);
+}
+
+/* ---- ¿qué hago hoy? ---- */
+const plan = { rato: 'medio' as Rato, ganas: '' as Ganas, tipo: '' as Tipo | '' };
+const yaSalidas = new Set<string>();
+function abrirHoy() {
+  yaSalidas.clear();
+  dialogo.className = '';
+  dialogo.innerHTML = `${cab('¿Qué hago hoy?')}<div id="toca" aria-live="polite"></div><div class="dentro"><fieldset><legend>Cuánto tiempo tienes</legend>${radios('rato', RATOS.map(x => [...x]), plan.rato)}</fieldset>
+    <fieldset><legend>Qué te apetece</legend>${radios('ganas', GANAS.map(x => [...x]), plan.ganas)}</fieldset><fieldset><legend>De qué</legend>${radios('tipoHoy', tipos('De todo'), plan.tipo)}</fieldset></div>`;
+  if (!dialogo.open) dialogo.showModal();
+  sortear();
+}
+function sortear() {
+  const f = elegir(vivas(datos), plan, yaSalidas);
+  if (!f) {
+    $('toca').innerHTML = `<div class="dentro"><p>${yaSalidas.size ? 'No te queda nada más así.' : 'No tienes nada pendiente que encaje.'}</p><div class="grupo">${yaSalidas.size ? '<button data-a="repetir">Volver a empezar</button>' : ''}<button data-a="anadir">+ Añadir</button></div></div>`;
+    return;
+  }
+  yaSalidas.add(f.id);
+  const van = encaja(f, plan.ganas), porque = [f.estado === 'curso' ? `Lo tienes a medias${avance(f) ? `: ${avance(f)}` : ''}.` : 'Lo tenías pendiente.', van.length ? `Tiene ${van.join(' y ')}.` : ''].join(' ');
+  $('toca').innerHTML = `<div class="toca">${tapa(f)}<div><h2>${e(f.titulo)}</h2><p>${meta(f)}</p><p>${e(porque)}</p>
+    <div class="grupo"><button class="lleno" data-a="empezar" data-id="${e(f.id)}">Venga, este</button><button data-a="otro">Otro</button></div></div></div>`;
+  void traerFotos();
+}
+
+/* ---- traer de otros sitios ---- */
+let traidas: ReturnType<typeof novedades> = [];
+function revisar(ts: Traida[], de: string) {
+  traidas = novedades(ts, vivas(datos));
+  if (!ts.length) return avisar(`No he encontrado nada en ${de}.`);
+  if (!traidas.length) return avisar(`Ya tienes todo lo de ${de}.`);
+  dialogo.className = 'buscador';
+  const como = (t: Traida) => t.estado === 'terminado' ? HECHO[t.tipo] : t.estado === 'curso' ? EN_CURSO[t.tipo] : 'Pendiente';
+  // de Steam, lo que casi no has tocado sale sin marcar
+  const puesta = (t: Traida) => t.tipo !== 'juego' || t.estado === 'curso' || (t.avance ?? 0) >= 1;
+  dialogo.innerHTML = `<div class="fijo">${cab(`De ${de}`)}<div class="dentro"><p>${ts.length} en total${ts.length > traidas.length ? `, ${ts.length - traidas.length} ya las tienes` : ''}. Quita lo que no quieras.</p>
+    <div class="grupo"><button class="lleno" data-a="quedar" id="quedar"></button><button data-a="todas">Marcar todo</button><button data-a="ninguna">Nada</button></div></div></div>
+    <ul class="traidas">${traidas.map(({ t, ya }, i) => `<li><label><input type="checkbox" name="traida" value="${i}"${puesta(t) ? ' checked' : ''}><span><b>${e(t.titulo)}</b> ${e([ya ? 'Completar la tuya' : como(t), t.anio, t.avance && `${t.avance} h`, t.nota && `Nota ${t.nota}`].filter(Boolean).join(' · '))}</span></label></li>`).join('')}</ul>`;
+  contar();
+  if (!dialogo.open) dialogo.showModal();
+  dialogo.scrollTop = 0;
+}
+const marcadas = () => [...document.querySelectorAll<HTMLInputElement>('[name=traida]:checked')].map(x => traidas[Number(x.value)]);
+const contar = () => { $('quedar').textContent = `Añadir ${marcadas().length}`; };
+function quedar() {
+  const van = marcadas(), ahora = Date.now();
+  van.forEach(({ t, ya }, i) => {
+    const vieja = ya && datos.fichas.findIndex(f => f.id === ya.id && !f.borrada);
+    // sin fecha de fin inventada: solo la que venga de allí
+    if (vieja !== undefined && vieja >= 0) datos.fichas[vieja] = { ...completada(datos.fichas[vieja], t), mod: ahora - i };
+    else datos.fichas.push({ ...nueva(t, 'pendiente'), ...t, creada: ahora - i, mod: ahora - i });
+  });
+  guardar();
+  dialogo.close();
+  avisar(`Listo: ${van.length} en tu lista.`);
+}
+const FALLOS: Record<string, string> = { usuario: 'Steam no encuentra ese perfil. Prueba a pegar la dirección entera.', privado: 'Steam no enseña tus juegos: pon «Detalles de los juegos» en público y prueba otra vez.', 'sin clave': 'Steam todavía no está conectado.' };
+async function traerSteam(usuario: string) {
+  if (!usuario) return;
+  avisar('Preguntando a Steam…');
+  try { revisar(deSteam((await red.steam(usuario)).juegos), 'Steam'); } catch (err) { avisar(FALLOS[(err as Error).message] ?? 'Steam no responde. Prueba más tarde.'); }
+}
+async function unir(texto: string) {
+  const codigo = limpiar(texto);
+  if (!codigo) return avisar('Ese código no está completo: son 20 letras y números.');
+  const n = new Nube(codigo, false, red.llamar);
+  avisar('Uniendo…');
+  try { await n.sincronizar(() => datos, d => { datos = d; guardar(); }); } catch (err) { return avisar(err instanceof SinCopia ? 'Ese código no existe. Mira que esté bien copiado.' : 'No hay conexión con la nube. Prueba más tarde.'); }
+  ponerNube(n);
+  estadoNube = 'Al día.';
+  pintar();
+  avisar(`Unidos. Tienes ${vivas(datos).length} en tu lista.`);
+}
+/** Lo que no tiene vuelta atrás pide un segundo toque. */
+function seguro(el: HTMLElement, pregunta: string) {
+  if (el.dataset.seguro) return true;
+  el.dataset.seguro = '1';
+  el.textContent = pregunta;
+  return false;
 }
 
 let reloj = 0;
@@ -329,7 +479,7 @@ const ACCIONES: Record<string, (el: HTMLElement) => unknown> = {
   },
   amano: el => abrirFicha({ tipo: el.dataset.t as Tipo, titulo: $<HTMLInputElement>('titulo').value.trim(), generos: [] }),
   borrar: el => {
-    if (!el.dataset.seguro) { el.dataset.seguro = '1'; el.textContent = '¿Seguro? Borrar'; return; }
+    if (!seguro(el, '¿Seguro? Borrar')) return;
     poner({ ...abierta!.ficha!, borrada: true });
     dialogo.close();
     avisar(`${abierta!.ficha!.titulo}: fuera de tu lista.`);
@@ -338,17 +488,45 @@ const ACCIONES: Record<string, (el: HTMLElement) => unknown> = {
   conozco: el => abrirFicha(consejos[Number(el.dataset.i)].obra),
   descartar: el => {
     const o = consejos[Number(el.dataset.i)].obra;
-    datos.descartes.push({ clave: clave(o), mod: Date.now() });
+    datos.descartes = [...datos.descartes.filter(d => d.clave !== clave(o)), { clave: clave(o), mod: Date.now() }];
     guardar();
     pintar();
     avisar(`${o.titulo}: no vuelve a salir.`);
   },
-  recuperar: () => { datos.descartes = []; guardar(); pintar(); avisar('Recuperados.'); },
+  recuperar: () => { datos.descartes = datos.descartes.map(d => d.borrada ? d : { clave: d.clave, mod: Date.now(), borrada: true }); guardar(); pintar(); avisar('Recuperados.'); },
   compartir: async () => { if (await puente.compartir(textoPerfil()) === 'copiado') avisar('Copiado. Pégalo donde quieras.'); },
   exportar: async () => { if (await puente.exportar(`atomic-log-${hoy()}.json`, JSON.stringify(datos))) avisar('Copia guardada.'); },
   actualizar: () => novedad?.poner(),
   buscarVersion: async () => avisar(await puente.buscarVersion(hayNovedad)),
   importar: () => $('archivo').click(),
+  elegirCsv: () => $('csv').click(),
+  hoy: abrirHoy,
+  otro: sortear,
+  repetir: () => { yaSalidas.clear(); sortear(); },
+  empezar: el => { const f = deId(el); poner(conFechas({ ...f, estado: 'curso' })); dialogo.close(); avisar(`${f.titulo}: a disfrutar.`); },
+  quedar,
+  todas: () => { for (const x of document.querySelectorAll<HTMLInputElement>('[name=traida]')) x.checked = true; contar(); },
+  ninguna: () => { for (const x of document.querySelectorAll<HTMLInputElement>('[name=traida]')) x.checked = false; contar(); },
+  crearNube: async () => {
+    if (puente.demo) return avisar('En la demo no se sincroniza.');
+    const n = new Nube(codigoNuevo(), true, red.llamar);
+    try { await n.sincronizar(() => datos, d => { datos = d; guardar(); }); } catch { return avisar('No hay conexión con la nube. Prueba más tarde.'); }
+    ponerNube(n);
+    estadoNube = 'Al día.';
+    pintar();
+  },
+  copiarCodigo: async () => { await navigator.clipboard.writeText(nube!.codigo); avisar('Copiado.'); },
+  sincroAhora: async () => { await sincronizar(); avisar(estadoNube || 'Hecho.'); },
+  desconectar: el => { if (!seguro(el, '¿Has guardado el código? Desconectar')) return; ponerNube(null); pintar(); avisar('Desconectado. Tu lista sigue aquí.'); },
+  borrarNube: async el => {
+    if (!seguro(el, '¿Seguro? Borrar de la nube')) return;
+    const n = nube!;
+    ponerNube(null);
+    await enMarcha;
+    try { await n.borrar(); } catch (err) { ponerNube(n); throw err; }
+    pintar();
+    avisar('Borrada de la nube. Tu lista sigue en tus aparatos.');
+  },
 };
 addEventListener('click', async ev => {
   const t = ev.target as HTMLElement;
@@ -359,7 +537,13 @@ addEventListener('click', async ev => {
   if (!el) return;
   try { await ACCIONES[el.dataset.a!](el); } catch (err) { console.error(err); avisar('Eso no ha salido. Prueba otra vez.'); }
 });
-addEventListener('submit', ev => { ev.preventDefault(); guardarFicha(ev.target as HTMLFormElement); });
+addEventListener('submit', ev => {
+  ev.preventDefault();
+  const f = ev.target as HTMLFormElement;
+  if (f.id === 'unir') void unir($<HTMLInputElement>('codigo').value);
+  else if (f.id === 'steam') void traerSteam($<HTMLInputElement>('usuario').value.trim());
+  else guardarFicha(f);
+});
 addEventListener('keydown', ev => { if (ev.key === 'Enter' && (ev.target as HTMLElement).id === 'titulo') (ev.target as HTMLElement).blur(); });   // esconde el teclado del móvil
 addEventListener('input', ev => {
   const t = ev.target as HTMLInputElement;
@@ -372,6 +556,15 @@ addEventListener('change', async ev => {
   if (t.name === 'tipoConsejo') { tipoConsejo = t.value as Tipo; pintar(); foco(t); }
   if (t.closest('#vista .filtros') && (t.name === 'tipo' || t.name === 'estado')) { (filtro as any)[t.name] = t.value; $('resultado').innerHTML = resultado(); void traerFotos(); }
   if (t.id === 'orden') { filtro.orden = t.value; $('resultado').innerHTML = resultado(); }
+  if (t.name === 'traida') contar();
+  if (t.name === 'rato' || t.name === 'ganas' || t.name === 'tipoHoy') { (plan as any)[t.name === 'tipoHoy' ? 'tipo' : t.name] = t.value; yaSalidas.clear(); sortear(); }
+  if (t.id === 'csv' && t.files?.length) {
+    try {
+      const archivos = (await Promise.all([...t.files].map(async f => /\.zip$/i.test(f.name) || f.type.includes('zip') ? abrirZip(await f.arrayBuffer()) : [{ nombre: f.name, texto: await f.text() }]))).flat();
+      revisar(deArchivos(archivos), archivos.some(a => a.texto.includes('Exclusive Shelf')) ? 'Goodreads' : 'Letterboxd');
+    } catch (err) { console.error(err); avisar('No he podido leer ese archivo.'); }
+    t.value = '';
+  }
   if (t.id === 'archivo' && t.files?.[0]) {
     try {
       const antes = vivas(datos).length;
@@ -404,5 +597,11 @@ puente.alVolver(() => {
   version = await puente.version();
   pintar();
   puente.vigilar(hayNovedad);
+  const codigo = localStorage.getItem('nube');
+  if (codigo && !puente.demo) nube = new Nube(codigo, false, red.llamar);
+  void sincronizar();
+  puente.alMirar(() => void sincronizar());
+  setInterval(() => { if (!document.hidden) void sincronizar(); }, 120_000);
+  setTimeout(() => void aprenderGustos(), 3000);
   if (roto) avisar('No he podido leer tu lista. La he dejado aparte sin tocarla y empiezas con una vacía.');
 })();

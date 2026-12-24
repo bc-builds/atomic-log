@@ -18,7 +18,7 @@ export interface Ficha extends Obra {
   mod: number;          // al juntar dos copias gana la más nueva
   borrada?: boolean;    // se guarda la marca para que no reviva al juntar
 }
-export interface Descarte { clave: string; mod: number }
+export interface Descarte { clave: string; mod: number; borrada?: boolean }
 export interface Datos { version: 1; fichas: Ficha[]; descartes: Descarte[] }
 
 export const NOMBRE: Record<Tipo, string> = { serie: 'Serie', peli: 'Película', libro: 'Libro', juego: 'Juego' };

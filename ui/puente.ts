@@ -3,6 +3,7 @@ import { Capacitor, CapacitorHttp } from '@capacitor/core';
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { apkNuevo } from '../logica/version';
+import { tmdb } from './red';
 
 /** Lo que cambia entre el PC (Electron), el móvil (Capacitor) y un navegador. El resto de la app no lo sabe. */
 interface Pc { leer(): Promise<string | null>; guardar(json: string): Promise<void>; apartar(): Promise<void>; pedir(url: string): Promise<any>; exportar(nombre: string, json: string): Promise<boolean>; version(): Promise<string>; novedad(): Promise<string>; buscarVersion(): Promise<string>; instalar(): Promise<void>; alHaberNovedad(f: (v: string) => void): void; demo: boolean }
@@ -25,6 +26,7 @@ export async function pedir(url: string): Promise<any> {
   }
 }
 async function una(url: string): Promise<any> {
+  if (url.startsWith('tmdb:')) return tmdb(url);
   if (pc) return pc.pedir(url);
   if (movil) {
     const r = await CapacitorHttp.get({ url, headers: { 'User-Agent': 'AtomicLog/0.1 (Android)' }, connectTimeout: 12000, readTimeout: 12000 });
@@ -57,6 +59,8 @@ export const compartir = async (text: string): Promise<'compartido' | 'copiado' 
   return 'copiado';
 };
 
+/** Cada vez que se vuelve a la app. */
+export const alMirar = (f: () => void) => { document.addEventListener('visibilitychange', () => { if (!document.hidden) f(); }); addEventListener('focus', f); };
 export const alVolver = (f: () => boolean) => { if (movil) App.addListener('backButton', () => { if (!f()) App.exitApp(); }); };
 
 /* ---- versiones nuevas: en Windows se baja sola y se pone al cerrar; Android obliga a que la instales tú ---- */

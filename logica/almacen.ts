@@ -1,7 +1,8 @@
-import { ESTADOS, TIPOS, type Datos, type Descarte, type Ficha } from './tipos';
+import { clave, ESTADOS, TIPOS, type Datos, type Descarte, type Ficha, type Obra } from './tipos';
 
 export const vacio = (): Datos => ({ version: 1, fichas: [], descartes: [] });
 export const vivas = (d: Datos) => d.fichas.filter(f => !f.borrada);
+export const descartes = (d: Datos) => d.descartes.filter(x => !x.borrada);
 
 const texto = (v: unknown) => typeof v === 'string' && v ? v : undefined;
 const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined;
@@ -26,12 +27,36 @@ export function leer(json: string): Datos {
     descartes: (Array.isArray(x.descartes) ? x.descartes : []).filter((d: any) => texto(d?.clave) && num(d?.mod) !== undefined) };
 }
 
-/** Junta dos copias (PC y móvil): de cada ficha se queda la tocada más tarde. */
+const plano = (x: object) => JSON.stringify(Object.entries(x).filter(([, v]) => v !== undefined && v !== '').sort(([a], [b]) => a < b ? -1 : 1));
+const todo = (d: Datos) => [...d.fichas, ...d.descartes].map(plano).sort().join();
+export const igual = (a: Datos, b: Datos) => todo(a) === todo(b);
+
+/** Junta dos copias (PC y móvil): de cada ficha se queda la tocada más tarde. Da lo mismo en qué orden se junten. */
 export function juntar(a: Datos, b: Datos): Datos {
   const une = <T extends { mod: number }>(xs: T[], id: (x: T) => string) => {
     const m = new Map<string, T>();
-    for (const x of xs) { const y = m.get(id(x)); if (!y || x.mod > y.mod) m.set(id(x), x); }
+    for (const x of xs) { const y = m.get(id(x)); if (!y || x.mod > y.mod || (x.mod === y.mod && plano(x) > plano(y))) m.set(id(x), x); }
     return [...m.values()];
   };
-  return { version: 1, fichas: une([...a.fichas, ...b.fichas], f => f.id), descartes: une<Descarte>([...a.descartes, ...b.descartes], d => d.clave) };
+  return { version: 1, fichas: sinRepetir(une([...a.fichas, ...b.fichas], f => f.id)), descartes: une<Descarte>([...a.descartes, ...b.descartes], d => d.clave) };
+}
+
+export const mismaObra = (a: Obra, b: Obra) => clave(a) === clave(b) && (!a.anio || !b.anio || Math.abs(a.anio - b.anio) <= 1);
+/** Lo mismo apuntado en dos aparatos queda en una ficha: la última tocada, con lo que le falte de la otra. */
+function sinRepetir(fichas: Ficha[]): Ficha[] {
+  const salen: Ficha[] = [], vistas = new Map<string, number[]>();
+  for (const f of [...fichas].sort((x, y) => y.mod - x.mod || (x.id < y.id ? -1 : 1))) {
+    const k = clave(f), i = f.borrada ? undefined : vistas.get(k)?.find(n => mismaObra(salen[n], f));
+    if (i === undefined) {
+      if (!f.borrada) vistas.set(k, [...vistas.get(k) ?? [], salen.length]);
+      salen.push(f);
+      continue;
+    }
+    const g = salen[i], falta: Partial<Ficha> = {};
+    for (const c of ['anio', 'autor', 'portada', 'nota', 'comentario', 'inicio', 'fin'] as const) if (!g[c] && f[c]) (falta as any)[c] = f[c];
+    if (!g.generos.length && f.generos.length) falta.generos = f.generos;
+    if (Object.keys(falta).length) salen[i] = { ...g, ...falta, mod: g.mod + 1 };
+    salen.push({ ...f, borrada: true, mod: f.mod + 1 });
+  }
+  return salen;
 }

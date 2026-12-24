@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { juntar, leer, vacio } from '../logica/almacen';
-import { buscar, enCatalogo, ordenar, portada } from '../logica/buscar';
+import { buscar, encontrar, enCatalogo, ordenar } from '../logica/buscar';
 import { CATALOGO } from '../logica/catalogo';
 import { GENEROS, principales, traducir } from '../logica/generos';
 import { recomendar } from '../logica/gustos';
@@ -87,7 +87,7 @@ test('las series de la web heredan los géneros finos del catálogo', async () =
   const [o] = await buscar('got', 'serie', pedir);
   assert.equal(o.titulo, 'Juego de tronos');
   assert.ok(o.generos.includes('política'));
-  assert.equal(await portada(CATALOGO.find(c => c.titulo === 'Juego de tronos' && c.tipo === 'serie')!, pedir), 'https://x/y.jpg');
+  assert.equal((await encontrar(CATALOGO.find(c => c.titulo === 'Juego de tronos' && c.tipo === 'serie')!, pedir))?.portada, 'https://x/y.jpg');
 });
 test('pelis y juegos: de Wikipedia, con título en español, cartel y géneros por categorías', async () => {
   const pedir = async () => ({ query: { pages: [
