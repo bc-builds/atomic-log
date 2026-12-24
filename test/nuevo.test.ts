@@ -7,6 +7,8 @@ import { elegir } from '../logica/hoy';
 import { abrir, cerrar, codigoNuevo, limpiar, Nube, SinCopia } from '../logica/nube';
 import type { Datos, Ficha } from '../logica/tipos';
 import { aprender, vecinas, type Memoria } from '../logica/tmdb';
+import { esMasNueva, sumaDe } from '../logica/version';
+import { porContar } from '../ui/novedades';
 import { abrirZip, completada, csv, deArchivos, deSteam, novedades } from '../logica/traer';
 
 const f = (id: string, x: Partial<Ficha> = {}): Ficha => ({ id, tipo: 'peli', titulo: 'Peli ' + id, generos: ['drama'], estado: 'terminado', creada: 1, mod: 1, ...x });
@@ -128,4 +130,18 @@ test('qué hago hoy: cabe en el rato y no repite', () => {
   vistas.add('s').add('l');
   assert.equal(elegir(fs, { rato: 'corto', ganas: '' }, vistas), null);
   assert.equal(elegir(fs, { rato: 'medio', ganas: '' }, vistas)!.id, 'p');
+});
+test('versiones por números y suma publicada por GitHub', () => {
+  assert.ok(esMasNueva('1.9.10', '1.9.9') && !esMasNueva('1.9.9', '1.9.10') && !esMasNueva('0.2.4', '0.2.4'));
+  const a = 'a'.repeat(64), r = { assets: [{ name: 'x.apk', digest: 'sha256:' + 'b'.repeat(64) }, { name: 'x.exe', digest: 'sha256:' + a }, { name: 'y.exe' }] };
+  assert.equal(sumaDe(r, 'x.exe'), a);
+  assert.equal(sumaDe(r, 'y.exe'), null);
+  assert.equal(sumaDe({}, 'x.exe'), null);
+});
+test('novedades: una vez, y no a quien acaba de llegar', () => {
+  const l = [{ n: 3, pc: ['c'], movil: ['m'] }, { n: 2, pc: ['b'], movil: [] }, { n: 1, pc: ['a'], movil: [] }];
+  assert.deepEqual(porContar(null, false, 'pc', l), []);
+  assert.deepEqual(porContar(null, true, 'pc', l), ['c', 'b', 'a']);
+  assert.deepEqual(porContar('2', true, 'movil', l), ['m']);
+  assert.deepEqual(porContar('3', true, 'pc', l), []);
 });

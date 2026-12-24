@@ -11,7 +11,7 @@ permissions:
 jobs:
   instalador:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v6
@@ -22,9 +22,10 @@ jobs:
       - run: npm version "0.2.${{ github.run_number }}" --no-git-tag-version
       - run: npm run dist -- --publish never
 
-      - name: Montar una versión vieja para probar la actualización
+      - name: Bajar la primera versión publicada, para actualizarla
         shell: bash
-        run: npx electron-builder --win --publish never -c.extraMetadata.version=0.0.1 -c.directories.output=vieja -c.compression=store
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: gh release download v0.2.1 --pattern '*.exe' --dir antigua
 
       - name: Instalarlo y abrirlo de verdad
         shell: pwsh
@@ -40,9 +41,12 @@ jobs:
           if ($p.MainWindowTitle -ne 'Atomic Log') { throw "Ventana inesperada: '$($p.MainWindowTitle)'" }
           Stop-Process $p
 
-      - name: Actualizar de la versión vieja a la nueva
+      - name: Que se actualice sola, y no cuando no debe
         shell: pwsh
-        run: ./probar-actualizacion.ps1 "0.2.${{ github.run_number }}"
+        run: ./probar.ps1 "0.2.${{ github.run_number }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: capturas, path: capturas, if-no-files-found: ignore }
 
       - uses: actions/upload-artifact@v4
         with:
@@ -94,7 +98,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
-        with: { path: todo, merge-multiple: true }
+        with: { path: todo, pattern: "{windows,android}", merge-multiple: true }
       - env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "v0.2.${{ github.run_number }}" todo/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Atomic Log 0.2.${{ github.run_number }}" --notes "Windows - descarga el .exe y ábrelo. Android - descarga el .apk y ábrelo."

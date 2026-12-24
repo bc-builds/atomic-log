@@ -5,10 +5,12 @@ import { Share } from '@capacitor/share';
 import { apkNuevo } from '../logica/version';
 import { tmdb } from './red';
 
+interface Lista { version: string; sola: boolean }
 /** Lo que cambia entre el PC (Electron), el móvil (Capacitor) y un navegador. El resto de la app no lo sabe. */
-interface Pc { leer(): Promise<string | null>; guardar(json: string): Promise<void>; apartar(): Promise<void>; pedir(url: string): Promise<any>; exportar(nombre: string, json: string): Promise<boolean>; version(): Promise<string>; novedad(): Promise<string>; buscarVersion(): Promise<string>; instalar(): Promise<void>; alHaberNovedad(f: (v: string) => void): void; demo: boolean }
+interface Pc { leer(): Promise<string | null>; guardar(json: string): Promise<void>; apartar(): Promise<void>; pedir(url: string): Promise<any>; exportar(nombre: string, json: string): Promise<boolean>; version(): Promise<string>; novedad(): Promise<Lista | null>; buscarVersion(): Promise<string>; instalar(): Promise<void>; alHaberNovedad(f: (n: Lista) => void): void; demo: boolean }
 const pc = (window as any).pc as Pc | undefined;
 const movil = Capacitor.isNativePlatform();
+export const donde = movil ? 'movil' : 'pc';
 export const demo = pc?.demo ?? new URLSearchParams(location.search).has('demo');
 
 export const leer = async () => pc ? pc.leer() : localStorage.getItem('datos');
@@ -64,18 +66,18 @@ export const alMirar = (f: () => void) => { document.addEventListener('visibilit
 export const alVolver = (f: () => boolean) => { if (movil) App.addListener('backButton', () => { if (!f()) App.exitApp(); }); };
 
 /* ---- versiones nuevas: en Windows se baja sola y se pone al cerrar; Android obliga a que la instales tú ---- */
-export interface Novedad { version: string; boton: string; poner: () => void }
+export interface Novedad { texto: string; version: string; boton: string; poner: () => unknown }
 export const version = async () => pc ? pc.version() : movil ? (await App.getInfo()).version : '';
-const enPc = (v: string): Novedad => ({ version: v, boton: 'Reiniciar y poner', poner: () => void pc!.instalar() });
+const enPc = ({ version, sola }: Lista): Novedad => ({ version, texto: `Hay versión nueva: ${version}.${sola ? ' Se instala sola al cerrar' : ''}`, boton: 'Actualizar', poner: () => pc!.instalar() });
 async function enMovil(): Promise<Novedad | null> {
   const n = apkNuevo(await una('https://api.github.com/repos/bc-builds/atomic-log/releases/latest'), await version());
-  return n && { version: n.version, boton: 'Bajar', poner: () => { window.open(n.url, '_blank'); } };   // lo baja el navegador del móvil
+  return n && { version: n.version, texto: `Hay versión nueva: ${n.version}`, boton: 'Bajar', poner: () => { window.open(n.url, '_blank'); } };   // lo baja el navegador del móvil
 }
 export function vigilar(f: (n: Novedad) => void) {
   if (demo) return;
   if (pc) {
-    pc.alHaberNovedad(v => f(enPc(v)));
-    void pc.novedad().then(v => { if (v) f(enPc(v)); });
+    pc.alHaberNovedad(n => f(enPc(n)));
+    void pc.novedad().then(n => { if (n) f(enPc(n)); });
   } else if (movil) {
     let ultima = 0;
     const mirar = () => { if (Date.now() - ultima > 3_600_000) { ultima = Date.now(); enMovil().then(n => { if (n) f(n); }, () => { ultima = 0; }); } };

@@ -11,7 +11,6 @@ let ventana: BrowserWindow | null = null;
 app.setAppUserModelId('app.atomiclog');
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => { ventana?.restore(); ventana?.focus(); });
-app.on('window-all-closed', () => app.quit());
 
 app.whenReady().then(() => {
   const archivo = join(app.getPath('userData'), 'datos.json');
@@ -36,15 +35,18 @@ app.whenReady().then(() => {
   });
   session.defaultSession.setPermissionRequestHandler((_, permiso, listo) => listo(permiso === 'clipboard-sanitized-write'));
 
-  const actualizador = new Actualizador(() => ventana?.webContents.send('novedad', actualizador.lista));
+  const actualizador = new Actualizador(() => ventana?.webContents.send('novedad', actualizador.novedad));
   ipcMain.handle('version', () => app.getVersion());
-  ipcMain.handle('novedad', () => actualizador.lista);
+  ipcMain.handle('novedad', () => actualizador.novedad);
   ipcMain.handle('buscarVersion', () => actualizador.buscar().catch((e: Error) => e.message));
-  ipcMain.handle('instalar', () => actualizador.instalar());
+  ipcMain.handle('instalar', () => actualizador.ya());
+  app.on('window-all-closed', () => { if (!actualizador.alCerrar()) app.quit(); });
 
   Menu.setApplicationMenu(null);
   ventana = new BrowserWindow({ width: 1280, height: 860, minWidth: 380, minHeight: 560, backgroundColor: '#000000', title: 'Atomic Log', icon: join(__dirname, 'ui/icono.png'),
     webPreferences: { preload: join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, additionalArguments: demo ? ['--demo'] : [] } });
+  ventana.on('query-session-end', () => { actualizador.apagando = true; });
+  ventana.on('session-end', () => { actualizador.apagando = true; });
   ventana.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   ventana.webContents.on('will-navigate', e => e.preventDefault());
   ventana.loadFile(join(__dirname, 'ui/index.html'));

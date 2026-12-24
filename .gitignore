@@ -4,4 +4,6 @@ dist-test/
 salida/
 firma.properties
 *.jks
-vieja/
+antigua/
+mentira/
+capturas/

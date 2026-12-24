@@ -10,6 +10,7 @@ import { AUTOR, clave, EN_CURSO, ESTADO, ESTADOS, HECHO, NOMBRE, normal, PLURAL,
 import { aprender, vecinas, type Memoria } from '../logica/tmdb';
 import { abrirZip, completada, deArchivos, deSteam, novedades, type Traida } from '../logica/traer';
 import { datosDemo } from './demo';
+import { NOVEDADES, porContar } from './novedades';
 import * as puente from './puente';
 import * as red from './red';
 
@@ -232,7 +233,7 @@ const ajustes = () => titular('Ajustes') + panel('Sincronizar PC y móvil', nube
   + panel('Copia de seguridad', `<p>Un archivo con toda tu lista. Al cargarlo no se pisa nada: se juntan las dos y de cada ficha se queda la última que tocaste.</p>
     <div class="grupo"><button data-a="exportar">Guardar copia</button><button data-a="importar">Cargar copia</button></div><input type="file" id="archivo" accept=".json,application/json" hidden>`)
   + panel('Descartes', `<p>${descartes(datos).length ? `Has pasado de ${descartes(datos).length}. Si los recuperas, pueden volver a salir.` : 'No has descartado ninguna recomendación.'}</p>${descartes(datos).length ? '<button data-a="recuperar">Recuperar descartes</button>' : ''}`)
-  + (version ? panel(`Versión ${e(version)}`, '<p>Busca versiones nuevas al abrirse y cada hora.</p><button data-a="buscarVersion">Buscar ahora</button>') : '')
+  + (version ? panel(`Versión ${e(version)}`, '<p>Busca versiones nuevas sola.</p><button data-a="buscarVersion">Buscar ahora</button>') : '')
   + panel('De dónde sale todo', `<p>Tu lista se guarda en este aparato y, si creas un código, cifrada en la nube. Las búsquedas van a TVmaze (series), TMDB y Wikipedia (pelis), Open Library (libros) y Wikipedia (juegos).
     Para recomendarte, a TMDB se le pregunta por los títulos de las series y pelis que más te gustan, sin decir quién eres.</p>
     <p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p>`);
@@ -439,8 +440,18 @@ function avisar(t: string) {
 let novedad: puente.Novedad | null = null, version = '';
 function hayNovedad(n: puente.Novedad) {
   novedad = n;
-  $('novedad').innerHTML = `<p>Hay versión nueva: ${e(n.version)}</p><button data-a="actualizar">${n.boton}</button>`;
+  $('novedad').innerHTML = `<p>${e(n.texto)}</p><button data-a="actualizar">${n.boton}</button>`;
   $('novedad').hidden = false;
+}
+
+/** Tras actualizarse, una sola vez: lo que ha cambiado. */
+function contarNovedades(yaLaUsaba: boolean) {
+  if (puente.demo) return;
+  const xs = porContar(localStorage.getItem('novedades'), yaLaUsaba, puente.donde);
+  localStorage.setItem('novedades', String(NOVEDADES[0].n));
+  if (!xs.length) return;
+  $('cambios').innerHTML = `<h2>Novedades</h2><ul class="frases">${xs.map(x => `<li>${e(x)}</li>`).join('')}</ul><button class="lleno" data-a="vale">Vale</button>`;
+  $('cambios').hidden = false;
 }
 
 /* ---- acciones ---- */
@@ -496,7 +507,12 @@ const ACCIONES: Record<string, (el: HTMLElement) => unknown> = {
   recuperar: () => { datos.descartes = datos.descartes.map(d => d.borrada ? d : { clave: d.clave, mod: Date.now(), borrada: true }); guardar(); pintar(); avisar('Recuperados.'); },
   compartir: async () => { if (await puente.compartir(textoPerfil()) === 'copiado') avisar('Copiado. Pégalo donde quieras.'); },
   exportar: async () => { if (await puente.exportar(`atomic-log-${hoy()}.json`, JSON.stringify(datos))) avisar('Copia guardada.'); },
-  actualizar: () => novedad?.poner(),
+  vale: () => { $('cambios').hidden = true; },
+  actualizar: async () => {
+    if (puente.donde === 'pc') avisar('Actualizando. Se vuelve a abrir sola.');
+    await cola;   // nada a medio guardar
+    try { await novedad?.poner(); } catch { avisar('No he podido actualizar. Prueba más tarde.'); }
+  },
   buscarVersion: async () => avisar(await puente.buscarVersion(hayNovedad)),
   importar: () => $('archivo').click(),
   elegirCsv: () => $('csv').click(),
@@ -588,14 +604,16 @@ puente.alVolver(() => {
 });
 
 (async () => {
-  let roto = false;
+  let roto = false, yaLaUsaba = false;
   if (puente.demo) datos = datosDemo();
   else {
     const json = await puente.leer();
+    yaLaUsaba = !!json;
     if (json) try { datos = leer(json); } catch { roto = true; await puente.apartar(); }
   }
   version = await puente.version();
   pintar();
+  contarNovedades(yaLaUsaba);
   puente.vigilar(hayNovedad);
   const codigo = localStorage.getItem('nube');
   if (codigo && !puente.demo) nube = new Nube(codigo, false, red.llamar);

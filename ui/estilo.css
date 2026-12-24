@@ -176,3 +176,5 @@ button[aria-pressed=true], button[aria-pressed=true]:hover { background: var(--b
 .traidas label > input[type=checkbox] { display: block; width: 20px; min-height: 0; height: 20px; padding: 0; margin: 0; }
 .grupo .lleno, .enlinea .lleno { min-height: 44px; font-size: 13px; padding: 0 18px; }
 p:has(> .grande) { margin-bottom: 32px; }
+#cambios { margin-bottom: 28px; }
+#cambios .frases { margin: 8px 0 14px; }

@@ -10,3 +10,9 @@ export function apkNuevo(ultima: any, puesta: string): { version: string; url: s
   const url = (ultima?.assets ?? []).find((x: any) => String(x.name).endsWith('.apk'))?.browser_download_url;
   return url?.startsWith('https://github.com/') && esMasNueva(version, puesta) ? { version, url } : null;
 }
+
+/** El SHA-256 que GitHub publica de un archivo de la versión, o nada si no lo da. */
+export function sumaDe(publicada: any, archivo: string): string | null {
+  const d = (publicada?.assets ?? []).find((x: any) => x.name === archivo)?.digest;
+  return /^sha256:[0-9a-f]{64}$/.test(d ?? '') ? d.slice(7) : null;
+}

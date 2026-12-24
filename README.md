@@ -19,7 +19,9 @@ de ese código, y al servidor solo llega una huella: sin el código no la puede 
 ## Usarla
 
 **Windows:** baja `Atomic-Log-Instalador-….exe` de [Releases](https://github.com/bc-builds/atomic-log/releases/latest) y ábrelo.
-GitHub lo compila, lo prueba y lo publica con cada cambio en `main`. Luego se actualiza sola: baja la versión nueva por detrás y la pone al cerrarla.
+GitHub lo compila, lo prueba y lo publica con cada cambio en `main`. Luego se actualiza sola: mira al abrirse y cada 6 horas, baja la versión nueva
+por detrás, comprueba su SHA-256 con el que publica GitHub y la pone al cerrarla. Si una falla dos veces, deja de insistir. Lo apunta en `%APPDATA%/Atomic Log/actualizar.log`.
+Lo que se cuenta tras actualizarse está en `ui/novedades.ts`: añade arriba una entrada con el número siguiente.
 
 **Android:** el `.apk` de la misma página. Avisa cuando hay uno nuevo; Android obliga a instalarlo a mano. GitHub lo publica si existe
 el secreto `FIRMA` (el zip con `firma.properties` y el `.jks`, en base64).

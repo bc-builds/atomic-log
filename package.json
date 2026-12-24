@@ -31,6 +31,7 @@
       "icon": "ui/icono.png"
     },
     "nsis": {
+      "packElevateHelper": false,
       "artifactName": "Atomic-Log-Instalador-${version}.exe"
     },
     "publish": {
