@@ -57,13 +57,13 @@ export function recomendar(fichas: Ficha[], descartes: Descarte[], { tipo, cuant
     if (!por.length) continue;
     lista.push({ obra, puntos, por, comunes: comparten(por[0], obra).sort((a, b) => rareza(b) - rareza(a)).slice(0, 3), mismoAutor: suyos.includes(por[0]), vecina: semillas.includes(por[0]) });
   }
-  const sale: Consejo[] = [];
+  const sale: Consejo[] = [], tope = Math.ceil(cuantas / 3);   // mezclado, ningún tipo tapa a los demás mientras quede de otro
   while (sale.length < cuantas && lista.length) {
     let mejor = 0, max = -Infinity;
     lista.forEach((c, i) => {
       const iguales = sale.filter(s => s.obra.tipo === c.obra.tipo).length;
       const parecido = Math.max(0, ...sale.map(s => comparten(s.obra, c.obra).length / Math.max(s.obra.generos.length, c.obra.generos.length)));
-      const v = c.puntos - 0.15 * parecido - (tipo ? 0 : 0.04 * iguales);
+      const v = c.puntos - 0.15 * parecido - (tipo ? 0 : 0.04 * iguales + (iguales >= tope ? 9 : 0));
       if (v > max) { max = v; mejor = i; }
     });
     sale.push(...lista.splice(mejor, 1));

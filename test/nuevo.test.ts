@@ -89,6 +89,13 @@ test('TMDB añade obras de fuera del catálogo y dice por cuál', async () => {
   assert.ok(!r.some(x => x.obra.titulo === 'Mala'));
   assert.ok(!recomendar([mia, f('o', { titulo: 'Odd' })], [], { vecinas: vecinas(m) }).some(x => x.obra.titulo === 'Rara y buena'));
 });
+test('lo de TMDB no tapa los libros ni los juegos', () => {
+  const mia = f('m', { titulo: 'Arrival', nota: 10, generos: ['ciencia ficción', 'drama'] });
+  const muchas = (['peli', 'serie'] as const).flatMap(tipo => Array.from({ length: 20 }, (_, i) => ({ obra: { tipo, titulo: `${tipo} ${i}`, generos: ['ciencia ficción', 'drama'] }, de: ['peli|arrival'] })));
+  const r = recomendar([mia], [], { vecinas: muchas });
+  for (const t of ['peli', 'serie']) assert.ok(r.filter(x => x.obra.tipo === t).length <= 4, t);
+  assert.ok(r.filter(x => x.obra.tipo === 'libro' || x.obra.tipo === 'juego').length >= 4);
+});
 test('lee Letterboxd, Goodreads y zips', async () => {
   assert.deepEqual(csv('a,b\r\n"x, ""y""\nz",2\r\n'), [{ a: 'x, "y"\nz', b: '2' }]);
   const nombre = 'letterboxd-yo/ratings.csv', texto = 'Date,Name,Year,Letterboxd URI,Rating\n2024-01-02,Arrival,2016,https://boxd.it/a,4.5\n', b = deflateRawSync(texto), n = Buffer.from(nombre);
