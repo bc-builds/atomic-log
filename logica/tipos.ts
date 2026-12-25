@@ -3,7 +3,7 @@ export type Tipo = typeof TIPOS[number];
 export const ESTADOS = ['curso', 'pendiente', 'terminado', 'abandonado'] as const;
 export type Estado = typeof ESTADOS[number];
 
-export interface Obra { tipo: Tipo; titulo: string; anio?: number; autor?: string; generos: string[]; portada?: string; tvmaze?: number }
+export interface Obra { tipo: Tipo; titulo: string; anio?: number; autor?: string; generos: string[]; portada?: string; tvmaze?: number; tmdb?: number }
 export interface Ficha extends Obra {
   id: string;
   estado: Estado;

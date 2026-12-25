@@ -1,7 +1,7 @@
 // Guarda las claves de TMDB y Steam fuera de la app, que es pública. Solo deja pasar lo que la app necesita.
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const di = (x: unknown, status = 200) => new Response(JSON.stringify(x), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
-const RUTAS = /^(search\/(movie|tv)|(movie|tv)\/\d{1,9}\/recommendations)$/;
+const RUTAS = /^(search\/(movie|tv)|(movie|tv)\/\d{1,9}\/(recommendations|watch\/providers))$/;
 
 async function json(url: string, headers: Record<string, string> = {}) {
   const r = await fetch(url, { headers, signal: AbortSignal.timeout(10000) });
@@ -17,9 +17,10 @@ async function tmdb(x: any) {
   u.searchParams.set('language', 'es-ES');
   if (x.texto) u.searchParams.set('query', String(x.texto).slice(0, 200));
   // vale tanto la clave corta (v3) como el token largo (v4)
-  if (clave.length > 60) return di(await json(u.href, { Authorization: 'Bearer ' + clave }));
-  u.searchParams.set('api_key', clave);
-  return di(await json(u.href));
+  if (clave.length <= 60) u.searchParams.set('api_key', clave);
+  const r = await json(u.href, clave.length > 60 ? { Authorization: 'Bearer ' + clave } : {});
+  // dónde verlo viene con todos los países: solo va el tuyo
+  return di(x.ruta.endsWith('/providers') ? r.results?.[String(x.pais)] ?? {} : r);
 }
 
 async function steam(x: any) {

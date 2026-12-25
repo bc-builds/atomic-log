@@ -16,7 +16,7 @@ function ficha(x: any): Ficha | null {
     generos: Array.isArray(x.generos) ? x.generos.filter((g: unknown) => typeof g === 'string') : [],
     portada: /^https:\/\//.test(x.portada ?? '') ? x.portada : undefined,
     nota: nota && nota <= 10 ? nota : undefined, temporada: num(x.temporada), avance: num(x.avance), total: num(x.total),
-    vistos: leerVistos(x.vistos), tvmaze: num(x.tvmaze),
+    vistos: leerVistos(x.vistos), tvmaze: num(x.tvmaze), tmdb: num(x.tmdb),
     comentario: texto(x.comentario), inicio: dia(x.inicio), fin: dia(x.fin),
     creada: num(x.creada) ?? 0, mod: num(x.mod) ?? 0, ...(x.borrada === true && { borrada: true }) };
 }
@@ -35,7 +35,7 @@ export const igual = (a: Datos, b: Datos) => todo(a) === todo(b);
 
 /** Una app sin actualizar (hasta la 0.2.6) devuelve las series sin los episodios: que no se pierdan. */
 function conserva<T>(gana: T, pierde: T): T {
-  const falta = Object.fromEntries((['vistos', 'tvmaze'] as const).filter(c => (gana as any)[c] === undefined && (pierde as any)[c] !== undefined).map(c => [c, (pierde as any)[c]]));
+  const falta = Object.fromEntries((['vistos', 'tvmaze', 'tmdb'] as const).filter(c => (gana as any)[c] === undefined && (pierde as any)[c] !== undefined).map(c => [c, (pierde as any)[c]]));
   return Object.keys(falta).length ? { ...gana, ...falta } : gana;
 }
 
@@ -61,7 +61,7 @@ function sinRepetir(fichas: Ficha[]): Ficha[] {
       continue;
     }
     const g = salen[i], falta: Partial<Ficha> = {};
-    for (const c of ['anio', 'autor', 'portada', 'nota', 'comentario', 'inicio', 'fin', 'vistos', 'tvmaze'] as const) if (!g[c] && f[c]) (falta as any)[c] = f[c];
+    for (const c of ['anio', 'autor', 'portada', 'nota', 'comentario', 'inicio', 'fin', 'vistos', 'tvmaze', 'tmdb'] as const) if (!g[c] && f[c]) (falta as any)[c] = f[c];
     if (!g.generos.length && f.generos.length) falta.generos = f.generos;
     if (Object.keys(falta).length) salen[i] = { ...g, ...falta, mod: g.mod + 1 };
     salen.push({ ...f, borrada: true, mod: f.mod + 1 });

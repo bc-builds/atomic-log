@@ -14,7 +14,7 @@ export const steam = (usuario: string) => manda('/functions/v1/web', { que: 'ste
 let sinClave = false;   // si el servidor no tiene la clave de TMDB, no se le pregunta más hasta reabrir
 export async function tmdb(direccion: string): Promise<any> {
   if (sinClave) throw Error('sin clave');
-  const [ruta, busca] = direccion.slice(5).split('?');
-  try { return await manda('/functions/v1/web', { que: 'tmdb', ruta, texto: new URLSearchParams(busca).get('texto') ?? undefined }); }
+  const [ruta, busca] = direccion.slice(5).split('?'), datos = Object.fromEntries(new URLSearchParams(busca));
+  try { return await manda('/functions/v1/web', { que: 'tmdb', ruta, ...datos }); }
   catch (err) { if ((err as Error).message === 'sin clave') sinClave = true; throw err; }
 }

@@ -1,6 +1,7 @@
 import { descartes, juntar, leer, mismaObra, vacio, vivas } from '../logica/almacen';
 import { buscar, encontrar, enCatalogo, ordenar } from '../logica/buscar';
 import { CATALOGO } from '../logica/catalogo';
+import { llaveDonde, mirarDonde, PAISES, resumen, type Donde } from '../logica/donde';
 import { conVistos, cuenta, de, encontrarSerie, traerGuia, type Cuenta, type Guia } from '../logica/episodios';
 import { GENEROS } from '../logica/generos';
 import { recomendar, type Consejo } from '../logica/gustos';
@@ -54,7 +55,7 @@ function conFechas(f: Ficha): Ficha {
   return f;
 }
 const nueva = (o: Obra, estado: Estado): Ficha => conFechas({ tipo: o.tipo, titulo: o.titulo, anio: o.anio, autor: o.autor, generos: o.generos,
-  portada: o.portada ?? fotos[clave(o)], tvmaze: o.tvmaze, id: crypto.randomUUID(), estado, creada: Date.now(), mod: 0 });
+  portada: o.portada ?? fotos[clave(o)], tvmaze: o.tvmaze, tmdb: o.tmdb, id: crypto.randomUUID(), estado, creada: Date.now(), mod: 0 });
 
 /* ---- sincronizar: al abrir, al volver, al cambiar algo y cada dos minutos ---- */
 let nube: Nube | null = null, estadoNube = '', enMarcha: Promise<void> | null = null, otraVez = false;
@@ -162,6 +163,47 @@ async function traerGuias() {
   trayendo = false;
 }
 
+/* ---- dónde verlo: solo de lo que tienes delante, y se recuerda tres días ---- */
+let pais = localStorage.getItem('pais') ?? navigator.languages.map(l => l.split('-')[1]).find(p => PAISES.includes(p)) ?? 'ES';
+let sitios: Record<string, Donde> = JSON.parse(localStorage.getItem('donde') ?? '{}');
+const seVe = (o: Obra) => o.tipo === 'serie' || o.tipo === 'peli';
+const sitioDe = (o: Obra) => { const d = sitios[llaveDonde(o)]; return d && Date.now() / 864e5 - d.dia < 4 ? d : undefined; };
+const pendientes = new Map<string, Obra>();   // lo que hay en pantalla y aún no se sabe
+function dondeVer(o: Obra) {
+  if (!seVe(o)) return '';
+  const k = llaveDonde(o), d = sitioDe(o);
+  if (!d) pendientes.set(k, o);
+  return `<p class="donde"${d ? '' : ` data-donde="${e(k)}"`}>${d ? e(resumen(d)) : 'Mirando dónde verla…'}</p>`;
+}
+const entero = (d: Donde) => `<p>${d.incluido.length || d.alquiler.length || d.compra.length ? [['Incluida en', d.incluido], ['De alquiler en', d.alquiler], ['De compra en', d.compra]].filter(x => x[1].length).map(([t, xs]) => `${t}: <b>${e((xs as string[]).join(', '))}</b>`).join('<br>') : e(resumen(d))}</p>`;
+let mirandoSitios = false, sitiosFallan = 0;
+async function traerSitios() {
+  if (mirandoSitios || Date.now() - sitiosFallan < 60_000) return quitarEspera();
+  mirandoSitios = true;
+  const cerca = (el: HTMLElement) => { const r = el.getBoundingClientRect(); return r.height > 0 && r.bottom > -100 && r.top < innerHeight + 400; };
+  const probadas = new Set<string>();
+  for (let el; (el = [...document.querySelectorAll<HTMLElement>(dialogo.open ? 'dialog [data-donde]' : '[data-donde]')].find(x => !probadas.has(x.dataset.donde!) && cerca(x)));) {
+    const k = el.dataset.donde!, o = pendientes.get(k), en = pais;
+    probadas.add(k);
+    if (!o) continue;
+    try {
+      const d = await mirarDonde(o, en, puente.pedir, sitios[k]?.id);
+      if (en !== pais) { probadas.delete(k); continue; }
+      sitios[k] = d;
+      pendientes.delete(k);
+      try { localStorage.setItem('donde', JSON.stringify(sitios)); } catch { sitios = { [k]: d }; }   // no cabe: se empieza de nuevo
+      for (const x of document.querySelectorAll<HTMLElement>('[data-donde]')) if (x.dataset.donde === k) {
+        if (x.dataset.entero) x.innerHTML = entero(d); else x.textContent = resumen(d);
+        delete x.dataset.donde;
+      }
+    } catch { sitiosFallan = Date.now(); break; }
+  }
+  mirandoSitios = false;
+  if (Date.now() - sitiosFallan < 60_000) quitarEspera();
+}
+/** Sin conexión no se queda «mirando» para siempre. */
+function quitarEspera() { if (!mirandoSitios) for (const x of document.querySelectorAll<HTMLElement>('[data-donde]')) x.textContent = 'No he podido mirar dónde verla'; }
+
 /* ---- piezas ---- */
 const imagen = (url: string) => `<span class="foto"><img src="${e(url)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>`;
 function tapa(o: Obra) {
@@ -187,7 +229,7 @@ function botonMas(f: Ficha) {
   return t ? `<button data-a="mas" data-id="${e(f.id)}">${t}</button>` : '';
 }
 const tarjeta = (f: Ficha, botones = false) => `<li class="obra">${tapa(f)}<div class="cuerpo">
-  <h2><button data-a="abrir" data-id="${e(f.id)}">${e(f.titulo)}</button></h2><p>${meta(f)}</p>
+  <h2><button data-a="abrir" data-id="${e(f.id)}">${e(f.titulo)}</button></h2><p>${meta(f)}</p>${dondeVer(f)}
   <div class="pie">${f.nota ? `<span class="nota" aria-label="Nota: ${f.nota}">${f.nota}</span>` : ''}<span>${[botones ? '' : estadoDe(f), avance(f)].filter(Boolean).join(' · ')}</span>
   ${botones ? `<div class="grupo">${botonMas(f)}${f.tipo === 'serie' ? `<button data-a="episodios" data-id="${e(f.id)}">Episodios</button>` : ''}<button data-a="terminar" data-id="${e(f.id)}">Terminar</button></div>` : ''}</div>
 </div></li>`;
@@ -198,7 +240,7 @@ function motivo(c: Consejo) {
   const que = f.estado === 'curso' && !f.nota ? `Estás con ${t}` : f.nota ? `Le pusiste un ${f.nota} a ${t}` : `Terminaste ${t}`;
   return `${que}${g ? ` y te va <b>${e(g.titulo)}</b>` : ''}. ${c.vecina ? 'Suele gustar a la misma gente.' : c.mismoAutor ? `También de ${e(c.obra.autor)}.` : c.comunes.length ? `En común: ${e(c.comunes.join(', '))}.` : ''}`;
 }
-const consejo = (c: Consejo, i: number) => `<li class="obra">${tapa(c.obra)}<div class="cuerpo"><h2>${e(c.obra.titulo)}</h2><p>${meta(c.obra)}</p><p>${motivo(c)}</p>
+const consejo = (c: Consejo, i: number) => `<li class="obra">${tapa(c.obra)}<div class="cuerpo"><h2>${e(c.obra.titulo)}</h2><p>${meta(c.obra)}</p><p>${motivo(c)}</p>${dondeVer(c.obra)}
   <div class="pie"><div class="grupo"><button data-a="apuntar" data-i="${i}">Lo quiero</button><button data-a="conozco" data-i="${i}">Lo conozco</button><button data-a="descartar" data-i="${i}">Paso</button></div></div></div></li>`;
 
 const radios = (nombre: string, xs: [string, string][], puesto: string, clase = '') =>
@@ -270,6 +312,8 @@ const ajustes = () => titular('Ajustes') + panel('Sincronizar PC y móvil', nube
     : `<p>Sin cuentas ni contraseñas: un código une tus aparatos. Tu lista viaja cifrada y solo se abre con él.</p>
       <div class="grupo"><button class="lleno" data-a="crearNube">Crear mi código</button></div>
       <form id="unir" class="enlinea"><label>¿Ya tienes uno?<input id="codigo" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX"></label><button>Unir</button></form>`)
+  + panel('Dónde verlo', `<label class="pais">Tu país<select id="pais">${PAISES.map(p => [p, nombrePais(p)]).sort((a, b) => a[1].localeCompare(b[1], 'es')).map(([p, n]) => `<option value="${p}"${p === pais ? ' selected' : ''}>${e(n)}</option>`).join('')}</select></label>
+    <p>En qué plataformas está cada serie y peli. Los datos son de JustWatch, a través de TMDB, y cambian a menudo.</p>`)
   + panel('Traer lo que ya tienes', `<form id="steam" class="enlinea"><label>Steam: tu nombre de perfil o su dirección<input id="usuario" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="steamcommunity.com/id/…"></label><button>Traer juegos</button></form>
     <p>En Steam, Perfil → Editar → Privacidad, «Detalles de los juegos» tiene que estar en público.</p>
     <p><b>Letterboxd:</b> Settings → Data → Export your data. <b>Goodreads:</b> My Books → Import and export → Export Library. Elige aquí el archivo tal cual, el .zip o el .csv.</p>
@@ -279,7 +323,7 @@ const ajustes = () => titular('Ajustes') + panel('Sincronizar PC y móvil', nube
   + panel('Descartes', `<p>${descartes(datos).length ? `Has pasado de ${descartes(datos).length}. Si los recuperas, pueden volver a salir.` : 'No has descartado ninguna recomendación.'}</p>${descartes(datos).length ? '<button data-a="recuperar">Recuperar descartes</button>' : ''}`)
   + (version ? panel(`Versión ${e(version)}`, '<p>Busca versiones nuevas sola.</p><button data-a="buscarVersion">Buscar ahora</button>') : '')
   + panel('De dónde sale todo', `<p>Tu lista se guarda en este aparato y, si creas un código, cifrada en la nube. Las búsquedas van a TVmaze (series), TMDB y Wikipedia (pelis), Open Library (libros) y Wikipedia (juegos).
-    Para recomendarte, a TMDB se le pregunta por los títulos de las series y pelis que más te gustan, sin decir quién eres.</p>
+    Para recomendarte, y para saber dónde ver cada cosa, a TMDB se le pregunta por los títulos de tus series y pelis, sin decir quién eres.</p>
     <p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p>`);
 
 function pintar(arriba = false) {
@@ -288,6 +332,7 @@ function pintar(arriba = false) {
   if (arriba) scrollTo(0, 0);
   void traerFotos();
   void traerGuias();
+  void traerSitios();
 }
 
 /* ---- añadir ---- */
@@ -306,7 +351,7 @@ const enLista = (o: Obra) => vivas(datos).find(f => mismaObra(f, o));
 function fila(o: Obra, i: number) {
   const f = enLista(o);
   const boton = (s: Estado, t: string) => `<button data-a="marcar" data-i="${i}" data-s="${s}" aria-pressed="${f?.estado === s}">${t}</button>`;
-  return `<li data-fila="${i}">${tapa(o)}<div><b><button class="nombre" data-a="elegir" data-i="${i}">${e(o.titulo)}</button></b><p>${meta(o)}</p>
+  return `<li data-fila="${i}">${tapa(o)}<div><b><button class="nombre" data-a="elegir" data-i="${i}">${e(o.titulo)}</button></b><p>${meta(o)}</p>${dondeVer(o)}
     <div class="grupo">${boton('terminado', HECHO[o.tipo])}${boton('curso', EN_CURSO[o.tipo])}${boton('pendiente', 'Pendiente')}</div>
     ${f && f.estado !== 'pendiente' ? `<div class="grupo puntos" role="group" aria-label="Nota">${Array.from({ length: 10 }, (_, n) => `<button data-a="puntuar" data-i="${i}" data-n="${n + 1}" aria-pressed="${f.nota === n + 1}">${n + 1}</button>`).join('')}</div>` : ''}</div></li>`;
 }
@@ -319,6 +364,7 @@ function sugerir() {
   const libres = CATALOGO.filter(o => (!tipoNuevo || o.tipo === tipoNuevo) && !enLista(o)).map(o => ({ o, r: Math.random() })).sort((a, b) => a.r - b.r);
   halladas = libres.slice(0, 12).map(x => x.o);
   $('halladas').innerHTML = `<p class="estado">¿Cuáles conoces? Toca y listo.</p><ul class="halladas">${halladas.map(fila).join('')}</ul>${libres.length > 12 ? '<div class="dentro"><button data-a="otros">Enséñame otros</button></div>' : ''}`;
+  void traerSitios();
 }
 let espera = 0;
 function teclear() {
@@ -342,7 +388,7 @@ function teclear() {
       if (mia !== busqueda) return;
       for (const o of ordenar(texto, llegadas)) {
         const i = halladas.findIndex(x => mismaObra(x, o));
-        if (i >= 0) halladas[i] = { ...halladas[i], tvmaze: halladas[i].tvmaze ?? o.tvmaze };
+        if (i >= 0) halladas[i] = { ...halladas[i], tvmaze: halladas[i].tvmaze ?? o.tvmaze, tmdb: halladas[i].tmdb ?? o.tmdb };
         if (i < 0) { halladas.push(o); dialogo.querySelector('ul.halladas')!.insertAdjacentHTML('beforeend', fila(o, halladas.length - 1)); }
         else if (!halladas[i].portada && o.portada) { halladas[i] = { ...halladas[i], portada: o.portada }; dialogo.querySelector(`[data-fila="${i}"] .tapa`)!.outerHTML = tapa(halladas[i]); }
       }
@@ -355,11 +401,19 @@ function teclear() {
     soltar();
     await todas;
     if (mia !== busqueda) return;
+    void traerSitios();
     dice(fallan.length ? `No he podido buscar ${fallan.map(t => PLURAL[t].toLowerCase()).join(', ')} en internet.` : halladas.length ? '' : 'No sale nada. Prueba con el título original.');
   }, 400);
 }
 
 /* ---- ficha ---- */
+const nombrePais = (p: string) => new Intl.DisplayNames('es', { type: 'region' }).of(p) ?? p;
+function dondeEntero(o: Obra) {
+  const d = sitioDe(o);
+  if (d) return entero(d);
+  pendientes.set(llaveDonde(o), o);
+  return `<div data-entero="1" data-donde="${e(llaveDonde(o))}"><p>Mirando…</p></div>`;
+}
 function abrirFicha(obra: Obra, ficha?: Ficha, estado?: Estado) {
   busqueda++;
   dialogo.className = '';
@@ -372,6 +426,7 @@ function abrirFicha(obra: Obra, ficha?: Ficha, estado?: Estado) {
     <fieldset><legend>Cómo va</legend>${radios('estado', ESTADOS.map(s => [s, s === 'curso' ? EN_CURSO[t] : ESTADO[s]]), va)}</fieldset>
     <fieldset><legend>Nota (tócala otra vez para quitarla)</legend>${radios('nota', Array.from({ length: 10 }, (_, i) => [String(i + 1), String(i + 1)]), String(f.nota ?? ''), 'notas')}</fieldset>
     ${t === 'peli' ? '' : t === 'serie' && ficha && cuentaDe(ficha) ? `<fieldset><legend>${e(avance(ficha)) || 'Episodios'}</legend><button type="button" data-a="episodios" data-id="${e(ficha.id)}">Marcar episodios</button></fieldset>` : `<div class="campos">${t === 'serie' ? campo('temporada', 'Temporada', f.temporada) + campo('avance', 'Episodio', f.avance) : t === 'libro' ? campo('avance', 'Página', f.avance) + campo('total', 'Páginas en total', f.total) : campo('avance', 'Horas jugadas', f.avance)}</div>`}
+    ${seVe(obra) ? `<fieldset><legend>Dónde verla (${e(nombrePais(pais))})</legend>${dondeEntero(obra)}</fieldset>` : ''}
     <label>Qué te ha parecido<textarea name="comentario">${e(f.comentario)}</textarea></label>
     <details${obra.generos.length ? '' : ' open'}><summary>Datos y géneros</summary><div class="dentro">
       <div class="campos">${campo('anio', 'Año', obra.anio)}${campo('autor', AUTOR[t], obra.autor, 'type="text"')}</div>
@@ -381,6 +436,7 @@ function abrirFicha(obra: Obra, ficha?: Ficha, estado?: Estado) {
     <div class="final"><button class="lleno">Guardar</button>${ficha ? '<button type="button" data-a="borrar">Borrar</button>' : ''}</div></div></form>`;
   if (!dialogo.open) dialogo.showModal();
   dialogo.scrollTop = 0;
+  void traerSitios();
 }
 /** Al darla por terminada, todo lo emitido queda visto. */
 function acabar(f: Ficha, antes?: Ficha): Ficha {
@@ -472,9 +528,10 @@ function sortear() {
   }
   yaSalidas.add(f.id);
   const van = encaja(f, plan.ganas), porque = [f.estado === 'curso' ? `Lo tienes a medias${avance(f) ? `: ${avance(f)}` : ''}.` : 'Lo tenías pendiente.', van.length ? `Tiene ${van.join(' y ')}.` : ''].join(' ');
-  $('toca').innerHTML = `<div class="toca">${tapa(f)}<div><h2>${e(f.titulo)}</h2><p>${meta(f)}</p><p>${e(porque)}</p>
+  $('toca').innerHTML = `<div class="toca">${tapa(f)}<div><h2>${e(f.titulo)}</h2><p>${meta(f)}</p><p>${e(porque)}</p>${dondeVer(f)}
     <div class="grupo"><button class="lleno" data-a="empezar" data-id="${e(f.id)}">Venga, este</button><button data-a="otro">Otro</button></div></div></div>`;
   void traerFotos();
+  void traerSitios();
 }
 
 /* ---- traer de otros sitios ---- */
@@ -673,6 +730,8 @@ addEventListener('click', async ev => {
   if (!el) return;
   try { await ACCIONES[el.dataset.a!](el); } catch (err) { console.error(err); avisar('Eso no ha salido. Prueba otra vez.'); }
 });
+let bajando = 0;
+addEventListener('scroll', () => { clearTimeout(bajando); bajando = window.setTimeout(() => void traerSitios(), 200); }, { capture: true, passive: true });
 addEventListener('submit', ev => {
   ev.preventDefault();
   const f = ev.target as HTMLFormElement;
@@ -684,14 +743,15 @@ addEventListener('keydown', ev => { if (ev.key === 'Enter' && (ev.target as HTML
 addEventListener('input', ev => {
   const t = ev.target as HTMLInputElement;
   if (t.id === 'titulo') teclear();
-  if (t.id === 'busca') { filtro.texto = t.value; $('resultado').innerHTML = resultado(); void traerFotos(); }
+  if (t.id === 'busca') { filtro.texto = t.value; $('resultado').innerHTML = resultado(); void traerFotos(); void traerSitios(); }
 });
 addEventListener('change', async ev => {
   const t = ev.target as HTMLInputElement;
+  if (t.id === 'pais') { pais = t.value; localStorage.setItem('pais', pais); for (const d of Object.values(sitios)) d.dia = 0; sitiosFallan = 0; avisar(`Listo: ${nombrePais(pais)}.`); }
   if (t.name === 'tipoNuevo') { tipoNuevo = t.value as Tipo; teclear(); }
   if (t.name === 'tipoConsejo') { tipoConsejo = t.value as Tipo; pintar(); foco(t); }
-  if (t.closest('#vista .filtros') && (t.name === 'tipo' || t.name === 'estado')) { (filtro as any)[t.name] = t.value; $('resultado').innerHTML = resultado(); void traerFotos(); }
-  if (t.id === 'orden') { filtro.orden = t.value; $('resultado').innerHTML = resultado(); }
+  if (t.closest('#vista .filtros') && (t.name === 'tipo' || t.name === 'estado')) { (filtro as any)[t.name] = t.value; $('resultado').innerHTML = resultado(); void traerFotos(); void traerSitios(); }
+  if (t.id === 'orden') { filtro.orden = t.value; $('resultado').innerHTML = resultado(); void traerSitios(); }
   if (t.name === 'traida') contar();
   if (t.name === 'episodio') {
     const k = ultimoMarcado = t.value, antes = t.checked ? deAntes(cuentaDe(vivas(datos).find(f => f.id === mirando)!)!, k).length : 0;

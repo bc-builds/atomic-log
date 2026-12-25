@@ -198,3 +198,8 @@ p:has(> .grande) { margin-bottom: 32px; }
 .traidas label > input[type=checkbox]:checked { background: var(--b); }
 .temporada label:has(:disabled) { cursor: default; }
 .temporada input:disabled { border-style: dashed; }
+.pais { display: block; margin: 14px 0; }
+.pais > select { display: flex; }
+::picker(select) { max-height: 50vh; }
+.donde { font-weight: 700; font-size: 13px; overflow-wrap: anywhere; }
+.donde[data-donde] { font-weight: 400; }
