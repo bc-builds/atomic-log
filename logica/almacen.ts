@@ -1,3 +1,4 @@
+import { leerVistos } from './episodios';
 import { clave, ESTADOS, TIPOS, type Datos, type Descarte, type Ficha, type Obra } from './tipos';
 
 export const vacio = (): Datos => ({ version: 1, fichas: [], descartes: [] });
@@ -15,6 +16,7 @@ function ficha(x: any): Ficha | null {
     generos: Array.isArray(x.generos) ? x.generos.filter((g: unknown) => typeof g === 'string') : [],
     portada: /^https:\/\//.test(x.portada ?? '') ? x.portada : undefined,
     nota: nota && nota <= 10 ? nota : undefined, temporada: num(x.temporada), avance: num(x.avance), total: num(x.total),
+    vistos: leerVistos(x.vistos), tvmaze: num(x.tvmaze),
     comentario: texto(x.comentario), inicio: dia(x.inicio), fin: dia(x.fin),
     creada: num(x.creada) ?? 0, mod: num(x.mod) ?? 0, ...(x.borrada === true && { borrada: true }) };
 }
@@ -31,11 +33,17 @@ const plano = (x: object) => JSON.stringify(Object.entries(x).filter(([, v]) => 
 const todo = (d: Datos) => [...d.fichas, ...d.descartes].map(plano).sort().join();
 export const igual = (a: Datos, b: Datos) => todo(a) === todo(b);
 
+/** Una app sin actualizar (hasta la 0.2.6) devuelve las series sin los episodios: que no se pierdan. */
+function conserva<T>(gana: T, pierde: T): T {
+  const falta = Object.fromEntries((['vistos', 'tvmaze'] as const).filter(c => (gana as any)[c] === undefined && (pierde as any)[c] !== undefined).map(c => [c, (pierde as any)[c]]));
+  return Object.keys(falta).length ? { ...gana, ...falta } : gana;
+}
+
 /** Junta dos copias (PC y móvil): de cada ficha se queda la tocada más tarde. Da lo mismo en qué orden se junten. */
 export function juntar(a: Datos, b: Datos): Datos {
   const une = <T extends { mod: number }>(xs: T[], id: (x: T) => string) => {
     const m = new Map<string, T>();
-    for (const x of xs) { const y = m.get(id(x)); if (!y || x.mod > y.mod || (x.mod === y.mod && plano(x) > plano(y))) m.set(id(x), x); }
+    for (const x of xs) { const y = m.get(id(x)); m.set(id(x), !y ? x : x.mod > y.mod || (x.mod === y.mod && plano(x) > plano(y)) ? conserva(x, y) : conserva(y, x)); }
     return [...m.values()];
   };
   return { version: 1, fichas: sinRepetir(une([...a.fichas, ...b.fichas], f => f.id)), descartes: une<Descarte>([...a.descartes, ...b.descartes], d => d.clave) };
@@ -53,7 +61,7 @@ function sinRepetir(fichas: Ficha[]): Ficha[] {
       continue;
     }
     const g = salen[i], falta: Partial<Ficha> = {};
-    for (const c of ['anio', 'autor', 'portada', 'nota', 'comentario', 'inicio', 'fin'] as const) if (!g[c] && f[c]) (falta as any)[c] = f[c];
+    for (const c of ['anio', 'autor', 'portada', 'nota', 'comentario', 'inicio', 'fin', 'vistos', 'tvmaze'] as const) if (!g[c] && f[c]) (falta as any)[c] = f[c];
     if (!g.generos.length && f.generos.length) falta.generos = f.generos;
     if (Object.keys(falta).length) salen[i] = { ...g, ...falta, mod: g.mod + 1 };
     salen.push({ ...f, borrada: true, mod: f.mod + 1 });

@@ -3,13 +3,14 @@ export type Tipo = typeof TIPOS[number];
 export const ESTADOS = ['curso', 'pendiente', 'terminado', 'abandonado'] as const;
 export type Estado = typeof ESTADOS[number];
 
-export interface Obra { tipo: Tipo; titulo: string; anio?: number; autor?: string; generos: string[]; portada?: string }
+export interface Obra { tipo: Tipo; titulo: string; anio?: number; autor?: string; generos: string[]; portada?: string; tvmaze?: number }
 export interface Ficha extends Obra {
   id: string;
   estado: Estado;
   nota?: number;        // 1 a 10
   temporada?: number;   // solo series
   avance?: number;      // episodio, página u horas
+  vistos?: Record<string, string>;   // episodios vistos por temporada: { 1: '1-10' }
   total?: number;       // páginas del libro
   comentario?: string;
   inicio?: string;      // AAAA-MM-DD

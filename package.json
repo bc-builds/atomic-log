@@ -11,7 +11,7 @@
     "start": "node montar.mjs && electron .",
     "demo": "node montar.mjs && electron . --demo",
     "tipos": "tsc --noEmit",
-    "test": "node montar.mjs --test && node --test dist-test/logica.test.js dist-test/nuevo.test.js",
+    "test": "node montar.mjs --test && node --test dist-test/logica.test.js dist-test/nuevo.test.js dist-test/episodios.test.js",
     "dist": "node montar.mjs && electron-builder --win",
     "movil": "node montar.mjs && cap sync android"
   },

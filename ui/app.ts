@@ -1,6 +1,7 @@
 import { descartes, juntar, leer, mismaObra, vacio, vivas } from '../logica/almacen';
 import { buscar, encontrar, enCatalogo, ordenar } from '../logica/buscar';
 import { CATALOGO } from '../logica/catalogo';
+import { conVistos, cuenta, de, encontrarSerie, traerGuia, type Cuenta, type Guia } from '../logica/episodios';
 import { GENEROS } from '../logica/generos';
 import { recomendar, type Consejo } from '../logica/gustos';
 import { elegir, encaja, GANAS, RATOS, type Ganas, type Rato } from '../logica/hoy';
@@ -53,7 +54,7 @@ function conFechas(f: Ficha): Ficha {
   return f;
 }
 const nueva = (o: Obra, estado: Estado): Ficha => conFechas({ tipo: o.tipo, titulo: o.titulo, anio: o.anio, autor: o.autor, generos: o.generos,
-  portada: o.portada ?? fotos[clave(o)], id: crypto.randomUUID(), estado, creada: Date.now(), mod: 0 });
+  portada: o.portada ?? fotos[clave(o)], tvmaze: o.tvmaze, id: crypto.randomUUID(), estado, creada: Date.now(), mod: 0 });
 
 /* ---- sincronizar: al abrir, al volver, al cambiar algo y cada dos minutos ---- */
 let nube: Nube | null = null, estadoNube = '', enMarcha: Promise<void> | null = null, otraVez = false;
@@ -126,6 +127,41 @@ async function traerFotos() {
   buscandoFotos = false;
 }
 
+/* ---- episodios: la guía de cada serie, de TVmaze, se guarda y se repasa cada día (o cada mes si ya acabó) ---- */
+const guias: Record<string, Guia> = JSON.parse(localStorage.getItem('guias') ?? '{}');
+const fallidas = new Set<string>();   // no se han encontrado o no hay conexión: en esta sesión no se insiste
+const guiaDe = (f: Ficha): Guia | undefined => f.tipo === 'serie' && f.tvmaze ? guias[f.tvmaze] : undefined;
+const cuentaDe = (f: Ficha): Cuenta | null => { const g = guiaDe(f); return g?.eps.length ? cuenta(f, g) : null; };
+const vieja = (g?: Guia) => !g || Date.now() / 864e5 - g.dia > (g.acabada ? 30 : 1);
+async function ponerGuia(id: number): Promise<Guia> {
+  guias[id] = await traerGuia(id, puente.pedir);
+  const mias = new Set(vivas(datos).map(f => f.tvmaze));
+  for (const k of Object.keys(guias)) if (Number(k) !== id && !mias.has(Number(k))) delete guias[k];
+  try { localStorage.setItem('guias', JSON.stringify(guias)); } catch { /* no cabe: se vuelve a pedir otro día */ }
+  return guias[id];
+}
+/** Apunta cuál es en TVmaze sin que cuente como tocada por ti. */
+function esLaSerie(f: Ficha, id: number) {
+  const mia = vivas(datos).find(x => x.id === f.id);
+  if (mia && mia.tvmaze !== id) { Object.assign(mia, { tvmaze: id, mod: mia.mod + 1 }); guardar(); }
+}
+let trayendo = false;
+async function traerGuias() {
+  if (trayendo) return;
+  trayendo = true;
+  for (let f; (f = vivas(datos).find(x => x.tipo === 'serie' && x.estado === 'curso' && !fallidas.has(x.id) && vieja(guiaDe(x))));) {
+    try {
+      const id = f.tvmaze ?? await encontrarSerie(f, puente.pedir);
+      if (typeof id !== 'number') { fallidas.add(f.id); continue; }
+      await ponerGuia(id);
+      esLaSerie(f, id);
+      if (vista === 'inicio' || vista === 'coleccion') refrescar();
+    } catch { fallidas.add(f.id); }
+    await new Promise(r => setTimeout(r, 600));
+  }
+  trayendo = false;
+}
+
 /* ---- piezas ---- */
 const imagen = (url: string) => `<span class="foto"><img src="${e(url)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>`;
 function tapa(o: Obra) {
@@ -133,7 +169,11 @@ function tapa(o: Obra) {
   return `<div class="tapa" aria-hidden="true"${url === undefined || (!o.generos.length && !(clave(o) in fotos)) ? ` data-foto="${e(clave(o))}"` : ''}><span class="letra"><b>${e([...o.titulo.replace(/^[¡¿\s]+/, '')][0])}</b></span>${url ? imagen(url) : ''}</div>`;
 }
 const meta = (o: Obra) => e([NOMBRE[o.tipo], o.anio, o.autor].filter(Boolean).join(' · '));
+const fecha = (s: number) => { const d = new Date(s * 1000); return d.toLocaleDateString('es', { day: 'numeric', month: 'short', ...(d.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) }); };
+const quedan = (c: Cuenta) => c.quedan ? `Te queda${c.quedan > 1 ? 'n' : ''} ${c.quedan}` : c.proximo ? `Al día. El próximo, ${fecha(c.proximo[3])}` : 'Al día';
 function avance(f: Ficha) {
+  const c = f.estado === 'curso' || f.vistos ? cuentaDe(f) : null;
+  if (c) return [c.ultimo && `T${c.ultimo[0]} · E${c.ultimo[1]}`, f.estado === 'terminado' && !c.quedan ? '' : quedan(c)].filter(Boolean).join(' · ');
   if (f.tipo === 'serie' && (f.temporada || f.avance)) return `T${f.temporada ?? 1} · E${f.avance ?? 0}`;
   if (f.tipo === 'libro' && f.avance) return `Pág. ${f.avance}${f.total ? ` de ${f.total}` : ''}`;
   if (f.tipo === 'juego' && f.avance) return `${f.avance} h`;
@@ -142,10 +182,14 @@ function avance(f: Ficha) {
 const estadoDe = (f: Ficha) => f.estado === 'curso' ? EN_CURSO[f.tipo] : ESTADO[f.estado];
 const MAS: Partial<Record<Tipo, [number, string]>> = { serie: [1, '+1 ep.'], libro: [10, '+10 pág.'], juego: [1, '+1 h'] };
 
+function botonMas(f: Ficha) {
+  const c = cuentaDe(f), t = c ? c.siguiente && `Visto T${c.siguiente[0]} E${c.siguiente[1]}` : MAS[f.tipo]?.[1];
+  return t ? `<button data-a="mas" data-id="${e(f.id)}">${t}</button>` : '';
+}
 const tarjeta = (f: Ficha, botones = false) => `<li class="obra">${tapa(f)}<div class="cuerpo">
   <h2><button data-a="abrir" data-id="${e(f.id)}">${e(f.titulo)}</button></h2><p>${meta(f)}</p>
   <div class="pie">${f.nota ? `<span class="nota" aria-label="Nota: ${f.nota}">${f.nota}</span>` : ''}<span>${[botones ? '' : estadoDe(f), avance(f)].filter(Boolean).join(' · ')}</span>
-  ${botones ? `<div class="grupo">${MAS[f.tipo] ? `<button data-a="mas" data-id="${e(f.id)}">${MAS[f.tipo]![1]}</button>` : ''}<button data-a="terminar" data-id="${e(f.id)}">Terminar</button></div>` : ''}</div>
+  ${botones ? `<div class="grupo">${botonMas(f)}${f.tipo === 'serie' ? `<button data-a="episodios" data-id="${e(f.id)}">Episodios</button>` : ''}<button data-a="terminar" data-id="${e(f.id)}">Terminar</button></div>` : ''}</div>
 </div></li>`;
 
 function motivo(c: Consejo) {
@@ -243,6 +287,7 @@ function pintar(arriba = false) {
   $('vista').innerHTML = { inicio, coleccion, consejos: paraTi, perfil: miPerfil, ajustes }[vista]();
   if (arriba) scrollTo(0, 0);
   void traerFotos();
+  void traerGuias();
 }
 
 /* ---- añadir ---- */
@@ -297,6 +342,7 @@ function teclear() {
       if (mia !== busqueda) return;
       for (const o of ordenar(texto, llegadas)) {
         const i = halladas.findIndex(x => mismaObra(x, o));
+        if (i >= 0) halladas[i] = { ...halladas[i], tvmaze: halladas[i].tvmaze ?? o.tvmaze };
         if (i < 0) { halladas.push(o); dialogo.querySelector('ul.halladas')!.insertAdjacentHTML('beforeend', fila(o, halladas.length - 1)); }
         else if (!halladas[i].portada && o.portada) { halladas[i] = { ...halladas[i], portada: o.portada }; dialogo.querySelector(`[data-fila="${i}"] .tapa`)!.outerHTML = tapa(halladas[i]); }
       }
@@ -325,7 +371,7 @@ function abrirFicha(obra: Obra, ficha?: Ficha, estado?: Estado) {
     <label>Título<input name="titulo" required value="${e(obra.titulo)}"></label>
     <fieldset><legend>Cómo va</legend>${radios('estado', ESTADOS.map(s => [s, s === 'curso' ? EN_CURSO[t] : ESTADO[s]]), va)}</fieldset>
     <fieldset><legend>Nota (tócala otra vez para quitarla)</legend>${radios('nota', Array.from({ length: 10 }, (_, i) => [String(i + 1), String(i + 1)]), String(f.nota ?? ''), 'notas')}</fieldset>
-    ${t === 'peli' ? '' : `<div class="campos">${t === 'serie' ? campo('temporada', 'Temporada', f.temporada) + campo('avance', 'Episodio', f.avance) : t === 'libro' ? campo('avance', 'Página', f.avance) + campo('total', 'Páginas en total', f.total) : campo('avance', 'Horas jugadas', f.avance)}</div>`}
+    ${t === 'peli' ? '' : t === 'serie' && ficha && cuentaDe(ficha) ? `<fieldset><legend>${e(avance(ficha)) || 'Episodios'}</legend><button type="button" data-a="episodios" data-id="${e(ficha.id)}">Marcar episodios</button></fieldset>` : `<div class="campos">${t === 'serie' ? campo('temporada', 'Temporada', f.temporada) + campo('avance', 'Episodio', f.avance) : t === 'libro' ? campo('avance', 'Página', f.avance) + campo('total', 'Páginas en total', f.total) : campo('avance', 'Horas jugadas', f.avance)}</div>`}
     <label>Qué te ha parecido<textarea name="comentario">${e(f.comentario)}</textarea></label>
     <details${obra.generos.length ? '' : ' open'}><summary>Datos y géneros</summary><div class="dentro">
       <div class="campos">${campo('anio', 'Año', obra.anio)}${campo('autor', AUTOR[t], obra.autor, 'type="text"')}</div>
@@ -336,16 +382,76 @@ function abrirFicha(obra: Obra, ficha?: Ficha, estado?: Estado) {
   if (!dialogo.open) dialogo.showModal();
   dialogo.scrollTop = 0;
 }
+/** Al darla por terminada, todo lo emitido queda visto. */
+function acabar(f: Ficha, antes?: Ficha): Ficha {
+  const g = guiaDe(f), c = cuentaDe(f);
+  if (f.estado !== 'terminado' || antes?.estado === 'terminado' || !g || !c) return f;
+  return { ...conVistos(f, g, new Set(c.fuera.map(de))), estado: 'terminado', fin: f.fin };
+}
 function guardarFicha(form: HTMLFormElement) {
   const d = new FormData(form), { obra, ficha } = abierta!;
   const s = (n: string) => String(d.get(n) ?? '').trim() || undefined;
   const n = (k: string) => { const v = s(k); return v === undefined ? undefined : Number(v); };
-  const f: Ficha = conFechas({ ...(ficha ?? nueva(obra, 'pendiente')), titulo: s('titulo') ?? obra.titulo, estado: s('estado') as Estado, nota: n('nota'), temporada: n('temporada'), avance: n('avance'), total: n('total'),
+  const f: Ficha = conFechas({ ...(ficha ?? nueva(obra, 'pendiente')), titulo: s('titulo') ?? obra.titulo, estado: s('estado') as Estado, nota: n('nota'), 
+    ...(d.has('avance') && { temporada: n('temporada'), avance: n('avance'), total: n('total') }),
     comentario: s('comentario'), anio: n('anio'), autor: s('autor'), inicio: s('inicio'), fin: s('fin'), generos: d.getAll('generos') as string[] });
-  poner(f);
+  poner(acabar(f, ficha));
   dialogo.close();
   avisar(`${f.titulo}: guardado.`);
 }
+
+/* ---- ventana de episodios ---- */
+let mirando = '';   // la ficha abierta en ella
+async function abrirEpisodios(f: Ficha) {
+  busqueda++;
+  mirando = f.id;
+  dialogo.className = 'buscador';
+  const marco = (dentro: string) => { dialogo.innerHTML = `<div class="fijo">${cab(e(f.titulo))}</div><div class="dentro">${dentro}</div>`; };
+  if (!dialogo.open) dialogo.showModal();
+  if (cuentaDe(f)) pintarEpisodios(true); else marco('<p role="status">Buscando los episodios…</p>');
+  if (!vieja(guiaDe(f))) return;
+  const sigue = () => dialogo.open && mirando === f.id;
+  try {
+    const id = f.tvmaze ?? await encontrarSerie(f, puente.pedir);
+    if (!sigue()) return;
+    if (typeof id !== 'number') return marco(id.length ? `<p>No sé cuál de estas es:</p><div class="grupo columna">${id.map(x => `<button data-a="esta" data-n="${x.id}">${e(x.titulo)}${x.anio ? ` (${x.anio})` : ''}</button>`).join('')}</div>`
+      : '<p>No la encuentro en TVmaze. Prueba a cambiarle el título por el original.</p>');
+    await elegirSerie(id);
+  } catch { if (sigue() && !cuentaDe(f)) marco('<p>Ahora no puedo traer los episodios. Revisa tu conexión y prueba otra vez.</p>'); }
+}
+async function elegirSerie(id: number) {
+  const ficha = mirando;
+  await ponerGuia(id);
+  esLaSerie(vivas(datos).find(f => f.id === ficha)!, id);
+  if (dialogo.open && mirando === ficha) pintarEpisodios(true);
+}
+function pintarEpisodios(primera = false, anteriores = 0) {
+  const f = vivas(datos).find(x => x.id === mirando), c = f && cuentaDe(f);
+  if (!f || !c) { dialogo.querySelector('.dentro')!.innerHTML = '<p>TVmaze aún no tiene los episodios de esta serie.</p>'; return; }
+  const g = guiaDe(f)!, fuera = new Set(c.fuera.map(de)), temporadas = [...new Set(g.eps.map(x => x[0]))].map(t => [t, g.eps.filter(x => x[0] === t)] as const);
+  const abiertas = new Set(primera ? [String((c.siguiente ?? c.ultimo ?? g.eps[0])[0])] : [...dialogo.querySelectorAll<HTMLElement>('details[open]')].map(d => d.dataset.t));
+  const baja = dialogo.scrollTop;
+  dialogo.innerHTML = `<div class="fijo">${cab(e(f.titulo))}<div class="dentro cuenta"><p role="status"><b>${c.fuera.length - c.quedan} de ${c.fuera.length}</b> · ${e(quedan(c))}</p><i style="--p:${c.fuera.length ? 100 * (c.fuera.length - c.quedan) / c.fuera.length : 0}%"></i>
+    ${anteriores ? `<button data-a="anteriores">Marcar también ${anteriores === 1 ? 'el anterior' : `los ${anteriores} anteriores`}</button>` : ''}</div></div>
+    ${temporadas.map(([t, eps]) => {
+      const han = eps.filter(x => fuera.has(de(x))), ve = han.filter(x => c.vistos.has(de(x))).length;
+      return `<details class="temporada" data-t="${t}"${abiertas.has(String(t)) ? ' open' : ''}><summary><b>Temporada ${t}</b><span>${han.length ? `${ve}/${han.length}` : 'Sin estrenar'}</span></summary>
+        ${han.length ? `<div class="toda"><button data-a="temporada" data-t="${t}">${ve === han.length ? 'Quitar toda' : 'Marcar toda'}</button></div>` : ''}
+        <ul>${eps.map(x => `<li><label><input type="checkbox" name="episodio" value="${de(x)}"${c.vistos.has(de(x)) ? ' checked' : ''}${fuera.has(de(x)) || c.vistos.has(de(x)) ? '' : ' disabled'}><span>${x[1]}. ${e(x[2])}</span><span>${x[3] ? fecha(x[3]) : ''}</span></label></li>`).join('')}</ul></details>`;
+    }).join('')}`;
+  dialogo.scrollTop = primera ? 0 : baja;
+}
+let ultimoMarcado = '';
+function marcarEpisodios(cambia: (v: Set<string>, c: Cuenta) => void, anteriores = 0) {
+  const f = vivas(datos).find(x => x.id === mirando)!, c = cuentaDe(f)!, v = new Set(c.vistos);
+  cambia(v, c);
+  const n = conVistos(f, guiaDe(f)!, v);
+  poner(conFechas(n));
+  pintarEpisodios(false, anteriores);
+  if (n.estado === 'terminado' && f.estado !== 'terminado') avisar(`${f.titulo}: terminada.`);
+}
+/** Los emitidos que van antes y siguen sin ver. */
+const deAntes = (c: Cuenta, k: string) => c.fuera.slice(0, c.fuera.findIndex(x => de(x) === k)).filter(x => !c.vistos.has(de(x)));
 
 /* ---- ¿qué hago hoy? ---- */
 const plan = { rato: 'medio' as Rato, ganas: '' as Ganas, tipo: '' as Tipo | '' };
@@ -462,8 +568,22 @@ const ACCIONES: Record<string, (el: HTMLElement) => unknown> = {
   cerrar: () => dialogo.close(),
   abrir: el => abrirFicha(deId(el), deId(el)),
   terminar: el => abrirFicha(deId(el), deId(el), 'terminado'),
+  episodios: el => abrirEpisodios(deId(el)),
+  esta: el => elegirSerie(Number(el.dataset.n)),
+  temporada: el => marcarEpisodios((v, c) => {
+    const suyos = c.fuera.filter(x => x[0] === Number(el.dataset.t)).map(de), todos = suyos.every(k => v.has(k));
+    for (const k of suyos) if (todos) v.delete(k); else v.add(k);
+  }),
+  anteriores: () => marcarEpisodios((v, c) => { for (const x of deAntes(c, ultimoMarcado)) v.add(de(x)); }),
   mas: el => {
-    const f = { ...deId(el) };
+    const f = { ...deId(el) }, c = cuentaDe(f);
+    if (c?.siguiente) {
+      const n = conFechas(conVistos(f, guiaDe(f)!, new Set(c.vistos).add(de(c.siguiente))));
+      poner(n);
+      pintar();
+      document.querySelector<HTMLElement>(`[data-a=mas][data-id="${CSS.escape(f.id)}"]`)?.focus();
+      return avisar(n.estado === 'terminado' ? `${f.titulo}: terminada.` : `${f.titulo}: ${avance(n)}`);
+    }
     f.avance = (f.avance ?? 0) + MAS[f.tipo]![0];
     if (f.tipo === 'serie') f.temporada ??= 1;
     if (f.total) f.avance = Math.min(f.avance, f.total);
@@ -479,7 +599,7 @@ const ACCIONES: Record<string, (el: HTMLElement) => unknown> = {
     if (ya?.estado === s) {
       if (!recien.has(ya!.id)) return;
       poner({ ...ya!, borrada: true });
-    } else if (ya) poner(conFechas({ ...ya, estado: s as Estado }));
+    } else if (ya) poner(acabar(conFechas({ ...ya, estado: s as Estado }), ya));
     else { const f = nueva(o, s as Estado); recien.add(f.id); poner(f); }
     repintarFila(i!, `[data-s=${s}]`);
   },
@@ -573,6 +693,11 @@ addEventListener('change', async ev => {
   if (t.closest('#vista .filtros') && (t.name === 'tipo' || t.name === 'estado')) { (filtro as any)[t.name] = t.value; $('resultado').innerHTML = resultado(); void traerFotos(); }
   if (t.id === 'orden') { filtro.orden = t.value; $('resultado').innerHTML = resultado(); }
   if (t.name === 'traida') contar();
+  if (t.name === 'episodio') {
+    const k = ultimoMarcado = t.value, antes = t.checked ? deAntes(cuentaDe(vivas(datos).find(f => f.id === mirando)!)!, k).length : 0;
+    marcarEpisodios(v => { if (t.checked) v.add(k); else v.delete(k); }, antes);
+    document.querySelector<HTMLElement>(`[name=episodio][value="${k}"]`)?.focus({ preventScroll: true });
+  }
   if (t.name === 'rato' || t.name === 'ganas' || t.name === 'tipoHoy') { (plan as any)[t.name === 'tipoHoy' ? 'tipo' : t.name] = t.value; yaSalidas.clear(); sortear(); }
   if (t.id === 'csv' && t.files?.length) {
     try {

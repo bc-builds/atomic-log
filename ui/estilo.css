@@ -178,3 +178,23 @@ button[aria-pressed=true], button[aria-pressed=true]:hover { background: var(--b
 p:has(> .grande) { margin-bottom: 32px; }
 #cambios { margin-bottom: 28px; }
 #cambios .frases { margin: 8px 0 14px; }
+
+/* episodios */
+.columna { display: grid; justify-items: start; gap: 6px; }
+.cuenta p { margin: 0 0 10px; }
+.cuenta i { display: block; border: 1px solid var(--b); height: 12px; background: linear-gradient(var(--b) 0 0) 0 / var(--p) 100% no-repeat; }
+.cuenta button { margin-top: 12px; }
+.temporada { border-bottom: 1px solid var(--b); }
+.temporada summary { display: flex; justify-content: space-between; width: auto; margin: 0; padding: 14px 20px; font-size: 14px; text-decoration: none; list-style: none; }
+.temporada summary::before { content: "+"; width: 22px; }
+.temporada[open] summary::before { content: "−"; }
+.temporada summary b { flex: 1; }
+.temporada summary:hover b { text-decoration: underline; text-underline-offset: 4px; }
+.toda { padding: 0 20px 12px; }
+.temporada li { border-top: 1px solid var(--b); }
+.temporada label { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 14px; align-items: center; min-height: 46px; padding: 6px 20px; cursor: pointer; overflow-wrap: anywhere; }
+.temporada label > input[type=checkbox], .traidas label > input[type=checkbox] { appearance: none; display: block; width: 20px; height: 20px; min-height: 0; margin: 0; padding: 0; border: 1px solid var(--b); background: var(--n); }
+.temporada input:checked { background: var(--b) !important; box-shadow: inset 0 0 0 4px var(--n); }
+.traidas label > input[type=checkbox]:checked { background: var(--b); }
+.temporada label:has(:disabled) { cursor: default; }
+.temporada input:disabled { border-style: dashed; }

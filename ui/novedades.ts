@@ -1,5 +1,8 @@
 /** Lo que se cuenta una sola vez al actualizar. Lo más nuevo, arriba, con el número siguiente. */
 export const NOVEDADES: { n: number; pc: string[]; movil: string[] }[] = [
+  { n: 2,
+    pc: ['En las series marcas cada episodio, por temporadas, y ves cuántos te quedan.', 'Cuando estás al día, te dice qué día sale el próximo.'],
+    movil: ['En las series marcas cada episodio, por temporadas, y ves cuántos te quedan.', 'Cuando estás al día, te dice qué día sale el próximo.'] },
   { n: 1,
     pc: ['La app se actualiza sola al cerrarla. No hay que volver a bajar el instalador.', 'Un código en Ajustes une el PC y el móvil: la misma lista en los dos.', '«¿Qué hago hoy?» elige algo de tus pendientes.'],
     movil: ['Un código en Ajustes une el PC y el móvil: la misma lista en los dos.', '«¿Qué hago hoy?» elige algo de tus pendientes.', 'Cuando haya versión nueva te sale aquí, con un botón para bajarla.'] },

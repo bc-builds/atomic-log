@@ -24,7 +24,7 @@ export function afinar<T extends Obra>(o: T): T {
 async function series(texto: string, pedir: Pedir): Promise<Obra[]> {
   const r = await pedir(`https://api.tvmaze.com/search/shows?q=${q(texto)}`);
   return r.map(({ show: s }: any) => ({ tipo: 'serie', titulo: s.name, anio: anio(s.premiered), autor: s.network?.name ?? s.webChannel?.name,
-    generos: traducir([...s.genres, s.type]), portada: s.image?.medium }));
+    generos: traducir([...s.genres, s.type]), portada: s.image?.medium, tvmaze: s.id }));
 }
 
 async function libros(texto: string, pedir: Pedir): Promise<Obra[]> {

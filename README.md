@@ -6,6 +6,7 @@ App personal para apuntar las series, películas, libros y juegos que has termin
 Con tus notas te hace un perfil y te recomienda qué viene después. Para Windows y Android, con la misma interfaz.
 
 - **Inicio:** lo que tienes a medias, con +1 episodio, +10 páginas o +1 hora a un toque.
+- **Episodios:** en las series marcas cada uno, por temporadas. Cuenta solo los emitidos, dice cuántos te quedan y cuándo sale el próximo (de TVmaze).
 - **Lista:** todo, con filtros, buscador y orden.
 - **Para ti:** recomendaciones de los cuatro tipos según tus notas, diciendo por qué. Si pasas de una, no vuelve.
 - **¿Qué hago hoy?:** según el rato que tengas y lo que te apetezca, elige algo de tus pendientes.
