@@ -150,9 +150,9 @@ function esLaSerie(f: Ficha, id: number) {
 }
 let trayendo = false;
 const dudosas = new Set<string>();   // las que TVmaze no aclara cuáles son: lo eliges tú
-/** Primero las que estás viendo. De las demás solo interesa si vuelven, así que se repasan cada semana. */
+/** Primero las que estás viendo. Las demás solo hacen falta en el calendario, y se repasan cada semana. */
 function porMirar(): Ficha[] {
-  const falta = (f: Ficha) => f.tipo === 'serie' && f.estado !== 'abandonado' && !fallidas.has(f.id) && vieja(guiaDe(f), f.estado === 'curso' ? 1 : 7);
+  const falta = (f: Ficha) => f.tipo === 'serie' && (f.estado === 'curso' || (vista === 'calendario' && f.estado !== 'abandonado')) && !fallidas.has(f.id) && vieja(guiaDe(f), f.estado === 'curso' ? 1 : 7);
   return vivas(datos).filter(falta).sort((a, b) => Number(b.estado === 'curso') - Number(a.estado === 'curso'));
 }
 async function traerGuias() {
