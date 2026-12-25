@@ -1,7 +1,7 @@
 import { descartes, juntar, leer, mismaObra, vacio, vivas } from '../logica/almacen';
 import { buscar, encontrar, enCatalogo, ordenar } from '../logica/buscar';
 import { CATALOGO } from '../logica/catalogo';
-import { llaveDonde, mirarDonde, PAISES, resumen, type Donde } from '../logica/donde';
+import { llaveDonde, mirarDonde, PAISES, plataformas, resumen, tuyas, type Donde } from '../logica/donde';
 import { casillas, cuales, diaDe, fechaDe, otroMes, salidas, type Salida } from '../logica/calendario';
 import { conVistos, cuenta, de, encontrarSerie, traerGuia, type Cuenta, type Guia } from '../logica/episodios';
 import { GENEROS } from '../logica/generos';
@@ -25,7 +25,7 @@ const hoy = () => new Date().toLocaleDateString('sv');   // AAAA-MM-DD, en hora 
 
 let datos: Datos = vacio();
 let vista: Vista = 'inicio';
-let filtro = { tipo: '' as Tipo | '', estado: '' as Estado | '', texto: '', orden: 'mod' };
+let filtro = { tipo: '' as Tipo | '', estado: '' as Estado | '', texto: '', orden: 'mod', puedo: false };
 let tipoConsejo: Tipo | '' = '';
 let consejos: Consejo[] = [];
 let halladas: Obra[] = [];
@@ -99,7 +99,12 @@ async function aprenderGustos() {
   try { if (await aprender(vivas(datos), memoria, puente.pedir)) { localStorage.setItem('tmdb', JSON.stringify(memoria)); if (vista === 'consejos') refrescar(); } } catch { /* sin conexión o sin clave: queda el catálogo */ }
   aprendiendo = false;
 }
-const aconsejar = (x: { tipo?: Tipo; cuantas?: number } = {}) => recomendar(vivas(datos), descartes(datos), { ...x, vecinas: vecinas(memoria) });
+function aconsejar(x: { tipo?: Tipo; cuantas?: number } = {}) {
+  const con = { ...x, vecinas: vecinas(memoria) }, donde = vista;
+  // de las mejores se mira dónde están; al saberlo se reordena, si no has empezado ya a bajar
+  if (mias.size) void completar(recomendar(vivas(datos), descartes(datos), { ...con, cuantas: 3 * (x.cuantas ?? 12) }).map(c => c.obra), hubo => { if (hubo && vista === donde && scrollY < 200) refrescar(); });
+  return recomendar(vivas(datos), descartes(datos), { ...con, aMano });
+}
 
 /* ---- portadas y géneros que faltan: se buscan de uno en uno y se recuerdan ---- */
 const fotos: Record<string, string> = JSON.parse(localStorage.getItem('portadas') ?? '{}');
@@ -174,17 +179,44 @@ async function traerGuias() {
 
 /* ---- dónde verlo: solo de lo que tienes delante, y se recuerda tres días ---- */
 let pais = localStorage.getItem('pais') ?? navigator.languages.map(l => l.split('-')[1]).find(p => PAISES.includes(p)) ?? 'ES';
-let sitios: Record<string, Donde> = JSON.parse(localStorage.getItem('donde') ?? '{}');
+let sitios: Record<string, Donde> = JSON.parse(localStorage.getItem('sitios') ?? '{}');
+localStorage.removeItem('donde');   // hasta la 0.2.10, con otros nombres
+let mias = new Set<string>(JSON.parse(localStorage.getItem('mias') ?? '[]'));   // las plataformas que pagas
 const seVe = (o: Obra) => o.tipo === 'serie' || o.tipo === 'peli';
 const sitioDe = (o: Obra) => { const d = sitios[llaveDonde(o)]; return d && Date.now() / 864e5 - d.dia < 4 ? d : undefined; };
+/** ¿Puedes verlo ya? Aunque el dato tenga unos días, vale para ordenar. */
+const aMano = (o: Obra) => { const d = mias.size && seVe(o) ? sitios[llaveDonde(o)] : undefined; return d?.dia && d.id ? tuyas(d, mias).length > 0 : undefined; };
+const claseDonde = (d?: Donde) => d && mias.size && !tuyas(d, mias).length ? 'donde ajena' : 'donde';
 const pendientes = new Map<string, Obra>();   // lo que hay en pantalla y aún no se sabe
 function dondeVer(o: Obra) {
   if (!seVe(o)) return '';
   const k = llaveDonde(o), d = sitioDe(o);
   if (!d) pendientes.set(k, o);
-  return `<p class="donde"${d ? '' : ` data-donde="${e(k)}"`}>${d ? e(resumen(d)) : 'Mirando dónde verla…'}</p>`;
+  return `<p class="${claseDonde(d)}"${d ? '' : ` data-donde="${e(k)}"`}>${d ? e(resumen(d, mias)) : 'Mirando dónde verla…'}</p>`;
 }
-const entero = (d: Donde) => `<p>${d.incluido.length || d.alquiler.length || d.compra.length ? [['Incluida en', d.incluido], ['De alquiler en', d.alquiler], ['De compra en', d.compra]].filter(x => x[1].length).map(([t, xs]) => `${t}: <b>${e((xs as string[]).join(', '))}</b>`).join('<br>') : e(resumen(d))}</p>`;
+const entero = (d: Donde) => `<p>${d.incluido.length || d.alquiler.length || d.compra.length ? [['La tienes en', tuyas(d, mias)], [tuyas(d, mias).length ? 'También en' : 'Incluida en', d.incluido.filter(n => !tuyas(d, mias).includes(n))], ['De alquiler en', d.alquiler], ['De compra en', d.compra]].filter(x => x[1].length).map(([t, xs]) => `${t}: <b>${e((xs as string[]).join(', '))}</b>`).join('<br>') : e(resumen(d))}</p>`;
+async function preguntar(o: Obra) {
+  const k = llaveDonde(o), en = pais, d = await mirarDonde(o, en, puente.pedir, sitios[k]?.id);
+  if (en !== pais) return false;
+  sitios[k] = d;
+  pendientes.delete(k);
+  try { localStorage.setItem('sitios', JSON.stringify(sitios)); } catch { sitios = { [k]: d }; }   // no cabe: se empieza de nuevo
+  for (const x of document.querySelectorAll<HTMLElement>('[data-donde]')) if (x.dataset.donde === k) {
+    if (x.dataset.entero) x.innerHTML = entero(d); else { x.textContent = resumen(d, mias); x.className = claseDonde(d); }
+    delete x.dataset.donde;
+  }
+  return true;
+}
+/** Lo que hace falta saber aunque no esté en pantalla, para ordenar o filtrar. Solo si has dicho qué plataformas tienes. */
+let tanda = 0;
+async function completar(obras: Obra[], fin: (hubo: boolean) => void, paso?: (o: Obra) => void) {
+  const yo = ++tanda, cola = mias.size && Date.now() - sitiosFallan > 60_000 ? obras.filter(o => seVe(o) && !sitioDe(o)) : [];
+  let hubo = false;
+  await Promise.all([1, 2, 3].map(async () => {
+    for (let o; yo === tanda && (o = cola.shift());) try { await preguntar(o); hubo = true; if (yo === tanda) paso?.(o); } catch { sitiosFallan = Date.now(); cola.length = 0; }
+  }));
+  if (yo === tanda) fin(hubo);
+}
 let mirandoSitios = false, sitiosFallan = 0;
 async function traerSitios() {
   if (mirandoSitios || Date.now() - sitiosFallan < 60_000) return quitarEspera();
@@ -192,19 +224,11 @@ async function traerSitios() {
   const cerca = (el: HTMLElement) => { const r = el.getBoundingClientRect(); return r.height > 0 && r.bottom > -100 && r.top < innerHeight + 400; };
   const probadas = new Set<string>();
   for (let el; (el = [...document.querySelectorAll<HTMLElement>(dialogo.open ? 'dialog [data-donde]' : '[data-donde]')].find(x => !probadas.has(x.dataset.donde!) && cerca(x)));) {
-    const k = el.dataset.donde!, o = pendientes.get(k), en = pais;
+    const k = el.dataset.donde!, o = pendientes.get(k);
     probadas.add(k);
     if (!o) continue;
     try {
-      const d = await mirarDonde(o, en, puente.pedir, sitios[k]?.id);
-      if (en !== pais) { probadas.delete(k); continue; }
-      sitios[k] = d;
-      pendientes.delete(k);
-      try { localStorage.setItem('donde', JSON.stringify(sitios)); } catch { sitios = { [k]: d }; }   // no cabe: se empieza de nuevo
-      for (const x of document.querySelectorAll<HTMLElement>('[data-donde]')) if (x.dataset.donde === k) {
-        if (x.dataset.entero) x.innerHTML = entero(d); else x.textContent = resumen(d);
-        delete x.dataset.donde;
-      }
+      if (!await preguntar(o)) probadas.delete(k);
     } catch { sitiosFallan = Date.now(); break; }
   }
   mirandoSitios = false;
@@ -273,23 +297,34 @@ function inicio() {
 function filtradas() {
   const t = normal(filtro.texto);
   return vivas(datos).filter(f => (!filtro.tipo || f.tipo === filtro.tipo) && (!filtro.estado || f.estado === filtro.estado)
-    && (!t || normal([f.titulo, f.autor, ...f.generos].join(' ')).includes(t)))
+    && (!filtro.puedo || aMano(f)) && (!t || normal([f.titulo, f.autor, ...f.generos].join(' ')).includes(t)))
     .sort((a, b) => filtro.orden === 'nota' ? (b.nota ?? 0) - (a.nota ?? 0) || b.mod - a.mod : filtro.orden === 'titulo' ? a.titulo.localeCompare(b.titulo, 'es') : filtro.orden === 'anio' ? (b.anio ?? 0) - (a.anio ?? 0) : b.mod - a.mod);
+}
+const porSaber = () => vivas(datos).filter(f => seVe(f) && !sitioDe(f) && aMano(f) === undefined);
+/** Con «Lo puedo ver ya» hay que mirarlas todas; van saliendo según se sabe. */
+function mirarTodas() {
+  const repinta = () => { if (vista === 'coleccion' && filtro.puedo && !dialogo.open) $('resultado').innerHTML = resultado(); };
+  void completar(vivas(datos), () => { repinta(); void traerFotos(); }, repinta);
 }
 const resultado = () => {
   const r = filtradas();
-  return r.length ? `<ul class="lista">${r.map(f => tarjeta(f)).join('')}</ul>` : vacioCon(vivas(datos).length ? 'Nada con esos filtros.' : 'Aquí irá todo lo que apuntes.');
+  const faltan = filtro.puedo && Date.now() - sitiosFallan > 60_000 ? porSaber().length : 0;
+  const mira = `<p id="mira" role="status">${faltan ? `Mirando dónde ${faltan === 1 ? 'está la que falta' : `están las ${faltan} que faltan`}…` : filtro.puedo && porSaber().length ? 'No he podido mirar todas. Revisa tu conexión.' : ''}</p>`;
+  if (filtro.puedo && (r.length || porSaber().length)) return mira + (r.length ? `<ul class="lista">${r.map(f => tarjeta(f)).join('')}</ul>` : '');
+  return r.length ? `<ul class="lista">${r.map(f => tarjeta(f)).join('')}</ul>` : filtro.puedo ? '<div class="vacio caja"><p>Nada de esto está en tus plataformas ahora mismo.</p><p><button data-a="plataformas">Mis plataformas</button></p></div>' : vacioCon(vivas(datos).length ? 'Nada con esos filtros.' : 'Aquí irá todo lo que apuntes.');
 };
 const coleccion = () => titular('Tu lista') + `<div class="filtros">${radios('tipo', tipos('Todo'), filtro.tipo)}
   ${radios('estado', [['', 'Todos'], ...ESTADOS.map(s => [s, ESTADO[s]] as [string, string])], filtro.estado)}
   <input id="busca" type="search" placeholder="Busca en tu lista" aria-label="Busca en tu lista" value="${e(filtro.texto)}">
-  <label><select id="orden" aria-label="Ordenar">${[['mod', 'Lo último tocado'], ['nota', 'Mejor nota'], ['titulo', 'De la A a la Z'], ['anio', 'Más nuevo']].map(([v, t]) => `<option value="${v}"${v === filtro.orden ? ' selected' : ''}>${t}</option>`).join('')}</select></label></div>
+  <label><select id="orden" aria-label="Ordenar">${[['mod', 'Lo último tocado'], ['nota', 'Mejor nota'], ['titulo', 'De la A a la Z'], ['anio', 'Más nuevo']].map(([v, t]) => `<option value="${v}"${v === filtro.orden ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+  <div class="opciones"><label><input type="checkbox" id="puedo"${filtro.puedo ? ' checked' : ''}><span>Lo puedo ver ya</span></label></div></div>
   <div id="resultado">${resultado()}</div>`;
 
 function paraTi() {
   consejos = aconsejar({ tipo: tipoConsejo || undefined });
   void aprenderGustos();
   return titular('Para ti') + `<div class="filtros">${radios('tipoConsejo', tipos('De todo'), tipoConsejo)}</div>` +
+    (!mias.size && consejos.length ? '<p class="sub">Dime qué plataformas tienes y pondré primero lo que ya puedes ver.</p><p><button data-a="plataformas">Mis plataformas</button></p>' : '') +
     (consejos.length ? `<ul class="lista">${consejos.map(consejo).join('')}</ul>` : vacioCon('Apunta algo que te haya gustado y ponle nota: de ahí salen las recomendaciones.'));
 }
 
@@ -322,7 +357,8 @@ const ajustes = () => titular('Ajustes') + panel('Sincronizar PC y móvil', nube
       <div class="grupo"><button class="lleno" data-a="crearNube">Crear mi código</button></div>
       <form id="unir" class="enlinea"><label>¿Ya tienes uno?<input id="codigo" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX"></label><button>Unir</button></form>`)
   + panel('Dónde verlo', `<label class="pais">Tu país<select id="pais">${PAISES.map(p => [p, nombrePais(p)]).sort((a, b) => a[1].localeCompare(b[1], 'es')).map(([p, n]) => `<option value="${p}"${p === pais ? ' selected' : ''}>${e(n)}</option>`).join('')}</select></label>
-    <p>En qué plataformas está cada serie y peli. Los datos son de JustWatch, a través de TMDB, y cambian a menudo.</p>`)
+    <p>En qué plataformas está cada serie y peli. Los datos son de JustWatch, a través de TMDB, y cambian a menudo.</p>
+    <p>${mias.size ? `Tienes: <b>${e([...mias].join(', '))}</b>` : 'Marca las que tienes y pondré primero lo que ya puedes ver.'}</p><button data-a="plataformas">Mis plataformas</button>`)
   + panel('Traer lo que ya tienes', `<form id="steam" class="enlinea"><label>Steam: tu nombre de perfil o su dirección<input id="usuario" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="steamcommunity.com/id/…"></label><button>Traer juegos</button></form>
     <p>En Steam, Perfil → Editar → Privacidad, «Detalles de los juegos» tiene que estar en público.</p>
     <p><b>Letterboxd:</b> Settings → Data → Export your data. <b>Goodreads:</b> My Books → Import and export → Export Library. Elige aquí el archivo tal cual, el .zip o el .csv.</p>
@@ -373,6 +409,7 @@ function pintar(arriba = false) {
   void traerFotos();
   void traerGuias();
   void traerSitios();
+  if (vista === 'coleccion' && filtro.puedo) mirarTodas();
 }
 
 /* ---- añadir ---- */
@@ -549,6 +586,27 @@ function marcarEpisodios(cambia: (v: Set<string>, c: Cuenta) => void, anteriores
 /** Los emitidos que van antes y siguen sin ver. */
 const deAntes = (c: Cuenta, k: string) => c.fuera.slice(0, c.fuera.findIndex(x => de(x) === k)).filter(x => !c.vistos.has(de(x)));
 
+/* ---- mis plataformas ---- */
+async function abrirPlataformas() {
+  dialogo.className = '';
+  const marco = (dentro: string) => { dialogo.innerHTML = `${cab('Mis plataformas')}<div class="dentro" id="plataformas"><p>Marca las que tienes en ${e(nombrePais(pais))}. Lo que esté en ellas saldrá primero en «¿Qué hago hoy?» y en «Para ti».</p>${dentro}<p><button class="lleno" data-a="cerrar">Vale</button></p></div>`; };
+  const chapas = (xs: string[]) => `<div class="opciones">${xs.map(n => `<label><input type="checkbox" name="plataforma" value="${e(n)}"${mias.has(n) ? ' checked' : ''}><span>${e(n)}</span></label>`).join('')}</div>`;
+  const en = pais, guardada = JSON.parse(localStorage.getItem('plataformas') ?? 'null'), vale = guardada?.pais === en && Date.now() / 864e5 - guardada.dia < 30;
+  let todas: string[] = vale ? guardada.lista : [], falla = '';
+  if (!vale) {
+    marco('<p role="status">Buscando las de tu país…</p>');
+    if (!dialogo.open) dialogo.showModal();
+    try {
+      todas = await plataformas(en, puente.pedir);
+      localStorage.setItem('plataformas', JSON.stringify({ pais: en, dia: Date.now() / 864e5, lista: todas }));
+    } catch { falla = '<p>Ahora no puedo traer la lista. Revisa tu conexión y prueba otra vez.</p>'; }
+    if (!dialogo.open || !document.getElementById('plataformas')) return;
+  }
+  const primeras = [...new Set([...mias, ...todas.slice(0, 16)])], resto = todas.filter(n => !primeras.includes(n));
+  marco(falla + chapas(primeras) + (resto.length ? `<details><summary>Ver ${resto.length} más</summary>${chapas(resto)}</details>` : ''));
+  if (!dialogo.open) dialogo.showModal();
+}
+
 /* ---- ¿qué hago hoy? ---- */
 const plan = { rato: 'medio' as Rato, ganas: '' as Ganas, tipo: '' as Tipo | '' };
 const yaSalidas = new Set<string>();
@@ -559,9 +617,10 @@ function abrirHoy() {
     <fieldset><legend>Qué te apetece</legend>${radios('ganas', GANAS.map(x => [...x]), plan.ganas)}</fieldset><fieldset><legend>De qué</legend>${radios('tipoHoy', tipos('De todo'), plan.tipo)}</fieldset></div>`;
   if (!dialogo.open) dialogo.showModal();
   sortear();
+  void completar(vivas(datos).filter(f => f.estado === 'pendiente' || f.estado === 'curso'), () => {});
 }
 function sortear() {
-  const f = elegir(vivas(datos), plan, yaSalidas);
+  const f = elegir(vivas(datos), plan, yaSalidas, Math.random, aMano);
   if (!f) {
     $('toca').innerHTML = `<div class="dentro"><p>${yaSalidas.size ? 'No te queda nada más así.' : 'No tienes nada pendiente que encaje.'}</p><div class="grupo">${yaSalidas.size ? '<button data-a="repetir">Volver a empezar</button>' : ''}<button data-a="anadir">+ Añadir</button></div></div>`;
     return;
@@ -736,6 +795,7 @@ const ACCIONES: Record<string, (el: HTMLElement) => unknown> = {
   importar: () => $('archivo').click(),
   elegirCsv: () => $('csv').click(),
   hoy: abrirHoy,
+  plataformas: () => abrirPlataformas(),
   otro: sortear,
   repetir: () => { yaSalidas.clear(); sortear(); },
   empezar: el => { const f = deId(el); poner(conFechas({ ...f, estado: 'curso' })); dialogo.close(); avisar(`${f.titulo}: a disfrutar.`); },
@@ -789,7 +849,13 @@ addEventListener('input', ev => {
 });
 addEventListener('change', async ev => {
   const t = ev.target as HTMLInputElement;
-  if (t.id === 'pais') { pais = t.value; localStorage.setItem('pais', pais); for (const d of Object.values(sitios)) d.dia = 0; sitiosFallan = 0; avisar(`Listo: ${nombrePais(pais)}.`); }
+  if (t.id === 'pais') { pais = t.value; localStorage.setItem('pais', pais); for (const d of Object.values(sitios)) d.dia = 0; sitiosFallan = 0; localStorage.setItem('sitios', JSON.stringify(sitios)); avisar(`Listo: ${nombrePais(pais)}.`); }
+  if (t.name === 'plataforma') { if (t.checked) mias.add(t.value); else mias.delete(t.value); localStorage.setItem('mias', JSON.stringify([...mias])); if (!mias.size) filtro.puedo = false; }
+  if (t.id === 'puedo') {
+    filtro.puedo = t.checked && mias.size > 0;
+    if (t.checked && !mias.size) { t.checked = false; void abrirPlataformas(); }
+    else { $('resultado').innerHTML = resultado(); void traerFotos(); void traerSitios(); if (filtro.puedo) mirarTodas(); }
+  }
   if (t.name === 'tipoNuevo') { tipoNuevo = t.value as Tipo; teclear(); }
   if (t.name === 'tipoConsejo') { tipoConsejo = t.value as Tipo; pintar(); foco(t); }
   if (t.closest('#vista .filtros') && (t.name === 'tipo' || t.name === 'estado')) { (filtro as any)[t.name] = t.value; $('resultado').innerHTML = resultado(); void traerFotos(); void traerSitios(); }

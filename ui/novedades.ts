@@ -1,5 +1,8 @@
 /** Lo que se cuenta una sola vez al actualizar. Lo más nuevo, arriba, con el número siguiente. */
 export const NOVEDADES: { n: number; pc: string[]; movil: string[] }[] = [
+  { n: 5,
+    pc: ['Mis plataformas: marca las que tienes en Ajustes y las recomendaciones ponen primero lo que ya puedes ver.', 'En tu lista, «Lo puedo ver ya» deja solo lo que está en ellas.'],
+    movil: ['Mis plataformas: marca las que tienes en Ajustes y las recomendaciones ponen primero lo que ya puedes ver.', 'En tu lista, «Lo puedo ver ya» deja solo lo que está en ellas.'] },
   { n: 4,
     pc: ['Calendario: qué episodios de tus series salen cada día. Está en Inicio.'],
     movil: ['Calendario: qué episodios de tus series salen cada día. Está en Inicio.'] },

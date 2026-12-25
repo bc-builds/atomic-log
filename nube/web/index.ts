@@ -1,7 +1,7 @@
 // Guarda las claves de TMDB y Steam fuera de la app, que es pública. Solo deja pasar lo que la app necesita.
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const di = (x: unknown, status = 200) => new Response(JSON.stringify(x), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
-const RUTAS = /^(search\/(movie|tv)|(movie|tv)\/\d{1,9}\/(recommendations|watch\/providers))$/;
+const RUTAS = /^(search\/(movie|tv)|(movie|tv)\/\d{1,9}\/(recommendations|watch\/providers)|watch\/providers\/(movie|tv))$/;
 
 async function json(url: string, headers: Record<string, string> = {}) {
   const r = await fetch(url, { headers, signal: AbortSignal.timeout(10000) });
@@ -13,12 +13,15 @@ async function tmdb(x: any) {
   const clave = Deno.env.get('TMDB_CLAVE')?.trim();
   if (!clave) return di({ error: 'sin clave' }, 503);
   if (!RUTAS.test(x.ruta)) return di({ error: 'ruta' }, 400);
-  const u = new URL('https://api.themoviedb.org/3/' + x.ruta);
+  const u = new URL('https://api.themoviedb.org/3/' + x.ruta), todas = x.ruta.startsWith('watch/');
   u.searchParams.set('language', 'es-ES');
   if (x.texto) u.searchParams.set('query', String(x.texto).slice(0, 200));
+  if (todas) u.searchParams.set('watch_region', String(x.pais).slice(0, 2));
   // vale tanto la clave corta (v3) como el token largo (v4)
   if (clave.length <= 60) u.searchParams.set('api_key', clave);
   const r = await json(u.href, clave.length > 60 ? { Authorization: 'Bearer ' + clave } : {});
+  // las plataformas de un país, con su orden allí
+  if (todas) return di((r.results ?? []).map((p: any) => ({ provider_name: p.provider_name, orden: p.display_priorities?.[String(x.pais)] ?? 999 })));
   // dónde verlo viene con todos los países: solo va el tuyo
   return di(x.ruta.endsWith('/providers') ? r.results?.[String(x.pais)] ?? {} : r);
 }

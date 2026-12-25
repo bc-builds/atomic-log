@@ -21,6 +21,8 @@ export function gustos(fichas: Ficha[]): Map<string, number> {
   return m;
 }
 
+/** Si puedes verlo ya en tus plataformas. Sin respuesta: no se sabe, o no es de ver. */
+export type AMano = (o: Obra) => boolean | undefined;
 export interface Consejo { obra: Obra; puntos: number; por: Ficha[]; comunes: string[]; mismoAutor: boolean; vecina?: boolean }
 /** Algo de fuera del catálogo: TMDB dice que gusta a quien le gustan las obras de `de` (sus claves). */
 export interface Vecina { obra: Obra & { original?: string }; de: string[] }
@@ -35,7 +37,7 @@ const comparten = (a: Obra, b: Obra) => a.generos.filter(g => b.generos.includes
 const autor = (o: Obra) => normal(o.autor ?? '');
 
 /** Lo que mejor encaja del catálogo y de TMDB, sin lo que ya tienes ni lo descartado, y sin repetir lo mismo diez veces. */
-export function recomendar(fichas: Ficha[], descartes: Descarte[], { tipo, cuantas = 12, vecinas = [] }: { tipo?: Tipo; cuantas?: number; vecinas?: Vecina[] } = {}): Consejo[] {
+export function recomendar(fichas: Ficha[], descartes: Descarte[], { tipo, cuantas = 12, vecinas = [], aMano }: { tipo?: Tipo; cuantas?: number; vecinas?: Vecina[]; aMano?: AMano } = {}): Consejo[] {
   const g = gustos(fichas);
   if (![...g.values()].some(v => v > 0)) return [];
   const fuera = new Set([...fichas.map(clave), ...descartes.filter(d => !d.borrada).map(d => d.clave)]);
@@ -51,6 +53,8 @@ export function recomendar(fichas: Ficha[], descartes: Descarte[], { tipo, cuant
     const suyos = fichas.filter(f => autor(f) && autor(f) === autor(obra));
     puntos += 0.15 * Math.max(-1, Math.min(1, suyos.reduce((s, f) => s + peso(f), 0)));
     if (puntos <= 0) continue;
+    const ya = aMano?.(obra);
+    if (ya !== undefined) puntos += ya ? 0.3 : -0.1;
     const por = fichas.filter(f => peso(f) > 0.15)
       .map(f => ({ f, v: peso(f) * (comparten(f, obra).reduce((s, x) => s + rareza(x), 0) / Math.sqrt(f.generos.length || 1) + (suyos.includes(f) ? 3 : 0) + (semillas.includes(f) ? 6 : 0)) }))
       .filter(x => x.v > 0).sort((a, b) => b.v - a.v).slice(0, 2).map(x => x.f);

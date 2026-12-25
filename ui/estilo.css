@@ -235,3 +235,6 @@ p:has(> .grande) { margin-bottom: 32px; }
 @media (max-width: 860px) { .calendario { grid-template-columns: minmax(0, 1fr); gap: 28px; } }
 /* en táctil el :hover se queda puesto tras tocar */
 @media (hover: none) { .dias button[aria-pressed=false]:hover { background: var(--b) !important; color: var(--n) !important; box-shadow: none; } .agenda h3 button:hover { background: none !important; } }
+.donde.ajena { font-weight: 400; }
+#mira:empty { display: none; }
+#plataformas .opciones { margin-bottom: 18px; }
