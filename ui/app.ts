@@ -2,6 +2,7 @@ import { descartes, juntar, leer, mismaObra, vacio, vivas } from '../logica/alma
 import { buscar, encontrar, enCatalogo, ordenar } from '../logica/buscar';
 import { CATALOGO } from '../logica/catalogo';
 import { llaveDonde, mirarDonde, PAISES, resumen, type Donde } from '../logica/donde';
+import { casillas, cuales, diaDe, fechaDe, otroMes, salidas, type Salida } from '../logica/calendario';
 import { conVistos, cuenta, de, encontrarSerie, traerGuia, type Cuenta, type Guia } from '../logica/episodios';
 import { GENEROS } from '../logica/generos';
 import { recomendar, type Consejo } from '../logica/gustos';
@@ -16,7 +17,7 @@ import { NOVEDADES, porContar } from './novedades';
 import * as puente from './puente';
 import * as red from './red';
 
-type Vista = 'inicio' | 'coleccion' | 'consejos' | 'perfil' | 'ajustes';
+type Vista = 'inicio' | 'calendario' | 'coleccion' | 'consejos' | 'perfil' | 'ajustes';
 const VISTAS: [Vista, string][] = [['inicio', 'Inicio'], ['coleccion', 'Lista'], ['consejos', 'Para ti'], ['perfil', 'Perfil'], ['ajustes', 'Ajustes']];
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const e = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -85,6 +86,7 @@ function sincronizar(): Promise<void> {
 function refrescar() {
   if (dialogo.open) return;   // al cerrarlo ya se pinta
   if (document.activeElement?.id === 'busca') $('resultado').innerHTML = resultado();
+  else if (vista === 'calendario') { const a = document.activeElement as HTMLElement | null; pintarCalendario(a?.dataset.d ? `[data-d="${a.dataset.d}"]` : a?.dataset.id ? `[data-id="${CSS.escape(a.dataset.id)}"]` : '[data-nada]'); }
   else if (!document.activeElement?.matches('#vista input')) pintar();
 }
 
@@ -133,7 +135,7 @@ const guias: Record<string, Guia> = JSON.parse(localStorage.getItem('guias') ?? 
 const fallidas = new Set<string>();   // no se han encontrado o no hay conexión: en esta sesión no se insiste
 const guiaDe = (f: Ficha): Guia | undefined => f.tipo === 'serie' && f.tvmaze ? guias[f.tvmaze] : undefined;
 const cuentaDe = (f: Ficha): Cuenta | null => { const g = guiaDe(f); return g?.eps.length ? cuenta(f, g) : null; };
-const vieja = (g?: Guia) => !g || Date.now() / 864e5 - g.dia > (g.acabada ? 30 : 1);
+const vieja = (g?: Guia, dias = 1) => !g || Date.now() / 864e5 - g.dia > (g.acabada ? 30 : dias);
 async function ponerGuia(id: number): Promise<Guia> {
   guias[id] = await traerGuia(id, puente.pedir);
   const mias = new Set(vivas(datos).map(f => f.tvmaze));
@@ -147,20 +149,27 @@ function esLaSerie(f: Ficha, id: number) {
   if (mia && mia.tvmaze !== id) { Object.assign(mia, { tvmaze: id, mod: mia.mod + 1 }); guardar(); }
 }
 let trayendo = false;
+const dudosas = new Set<string>();   // las que TVmaze no aclara cuáles son: lo eliges tú
+/** Primero las que estás viendo. De las demás solo interesa si vuelven, así que se repasan cada semana. */
+function porMirar(): Ficha[] {
+  const falta = (f: Ficha) => f.tipo === 'serie' && f.estado !== 'abandonado' && !fallidas.has(f.id) && vieja(guiaDe(f), f.estado === 'curso' ? 1 : 7);
+  return vivas(datos).filter(falta).sort((a, b) => Number(b.estado === 'curso') - Number(a.estado === 'curso'));
+}
 async function traerGuias() {
-  if (trayendo) return;
+  if (trayendo || !porMirar().length) return;
   trayendo = true;
-  for (let f; (f = vivas(datos).find(x => x.tipo === 'serie' && x.estado === 'curso' && !fallidas.has(x.id) && vieja(guiaDe(x))));) {
+  let seguidas = 0;
+  for (let f; seguidas < 3 && (f = porMirar()[0]);) {   // tres fallos seguidos: no hay conexión
     try {
       const id = f.tvmaze ?? await encontrarSerie(f, puente.pedir);
-      if (typeof id !== 'number') { fallidas.add(f.id); continue; }
-      await ponerGuia(id);
-      esLaSerie(f, id);
-      if (vista === 'inicio' || vista === 'coleccion') refrescar();
-    } catch { fallidas.add(f.id); }
-    await new Promise(r => setTimeout(r, 600));
+      if (typeof id === 'number') { await ponerGuia(id); esLaSerie(f, id); } else { fallidas.add(f.id); dudosas.add(f.id); }
+      seguidas = 0;
+      if (vista === 'calendario' || (f.estado === 'curso' && (vista === 'inicio' || vista === 'coleccion'))) refrescar();
+    } catch { fallidas.add(f.id); seguidas++; }
+    await new Promise(r => setTimeout(r, 900));
   }
   trayendo = false;
+  if (vista === 'calendario') refrescar();
 }
 
 /* ---- dónde verlo: solo de lo que tienes delante, y se recuerda tres días ---- */
@@ -256,7 +265,7 @@ function inicio() {
   if (!fs.length) return titular('Apúntalo todo') + `<div class="vacio caja"><p>Series, pelis, libros y juegos: lo que has terminado, lo que tienes a medias y lo que quieres empezar.</p>
     <p>Ponles nota y con eso te hago un perfil y te recomiendo qué viene después.</p><div class="grupo"><button class="lleno" data-a="anadir">+ Añadir lo primero</button><button data-a="ir" data-v="ajustes">Ya tengo una lista</button></div></div>`;
   return titular('¿Seguimos?') +
-    (fs.some(f => f.estado === 'pendiente' || f.estado === 'curso') ? `<p><button class="lleno grande" data-a="hoy">¿Qué hago hoy?</button></p>` : '') +
+    (fs.some(f => f.estado === 'pendiente' || f.estado === 'curso') ? `<p class="grandes"><button class="lleno grande" data-a="hoy">¿Qué hago hoy?</button>${fs.some(f => f.tipo === 'serie') ? '<button class="grande" data-a="ir" data-v="calendario">Calendario</button>' : ''}</p>` : fs.some(f => f.tipo === 'serie') ? '<p class="grandes"><button class="grande" data-a="ir" data-v="calendario">Calendario</button></p>' : '') +
     `<section><h2 class="titulo banda">Con esto estás ahora</h2>${curso.length ? `<ul class="lista">${curso.map(f => tarjeta(f, true)).join('')}</ul>` : vacioCon('No tienes nada a medias.')}</section>` +
     (consejos.length ? `<section><h2 class="titulo banda">Para ti</h2><ul class="lista">${consejos.map(consejo).join('')}</ul></section>` : '');
 }
@@ -326,9 +335,40 @@ const ajustes = () => titular('Ajustes') + panel('Sincronizar PC y móvil', nube
     Para recomendarte, y para saber dónde ver cada cosa, a TMDB se le pregunta por los títulos de tus series y pelis, sin decir quién eres.</p>
     <p>This product uses the TMDB API but is not endorsed or certified by TMDB.</p>`);
 
+/* ---- calendario de próximos episodios ---- */
+let mes = '', diaElegido = '';   // vacíos: el mes de hoy y todos sus días
+const enLetra = (dia: string, x: Intl.DateTimeFormatOptions) => fechaDe(dia).toLocaleDateString('es', x);
+function nombreDia(dia: string) {
+  const hoy = new Date(), manana = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() + 1), t = `${enLetra(dia, { weekday: 'long' })} ${Number(dia.slice(8))}`;
+  return dia === diaDe(hoy) ? `Hoy, ${t}` : dia === diaDe(manana) ? `Mañana, ${t}` : t[0].toUpperCase() + t.slice(1);
+}
+const sale = (s: Salida) => `<li><h3><button data-a="episodios" data-id="${e(s.ficha.id)}">${e(s.ficha.titulo)}</button></h3><p>${e(cuales(s.eps))}${s.vistos === s.eps.length ? ' · Visto' : ''}</p>${dondeVer(s.ficha)}</li>`;
+function calendario() {
+  const hoy = diaDe(new Date()), este = hoy.slice(0, 7), todas = salidas(vivas(datos), guiaDe, este + '-01');
+  mes ||= este;
+  const suyas = todas.filter(s => s.dia.startsWith(mes)), quedan = todas.filter(s => s.dia >= hoy), ultimo = todas.at(-1)?.dia.slice(0, 7) ?? este;
+  const ver = diaElegido ? suyas.filter(s => s.dia === diaElegido) : suyas.filter(s => s.dia >= hoy), dias = [...new Set(ver.map(s => s.dia))];
+  const luego = quedan.find(s => s.dia.slice(0, 7) > mes), faltan = porMirar().length, dudas = vivas(datos).filter(f => dudosas.has(f.id) && !f.tvmaze);
+  const nombre = `${enLetra(mes, { month: 'long' })} ${mes.slice(0, 4)}`, flecha = (n: number, t: string, s: string, si: boolean) => `<button data-a="mes" data-m="${otroMes(mes, n)}" aria-label="${t}"${si ? '' : ' disabled'}>${s}</button>`;
+  return titular('Calendario') + `<div class="calendario"><section class="mes" aria-label="${e(nombre)}"><div class="cab">${flecha(-1, 'Mes anterior', '←', mes > este)}<h2>${e(nombre[0].toUpperCase() + nombre.slice(1))}</h2>${flecha(1, 'Mes siguiente', '→', mes < ultimo)}</div>
+    <div class="dias">${['L', 'M', 'X', 'J', 'V', 'S', 'D'].map(d => `<span aria-hidden="true">${d}</span>`).join('')}${casillas(mes).map(d => {
+      if (!d) return '<span></span>';
+      const s = suyas.filter(x => x.dia === d), n = Number(d.slice(8)), es = d === hoy ? ' aria-current="date"' : '';
+      return s.length ? `<button data-a="dia" data-d="${d}" aria-pressed="${d === diaElegido}" aria-label="${e(nombreDia(d))}: ${e(s.map(x => x.ficha.titulo).join(', '))}"${es}>${n}</button>` : `<span${es}>${n}</span>`;
+    }).join('')}</div></section>
+    <div class="agenda">${dias.map(d => `<section><h2 class="titulo banda">${e(nombreDia(d))}</h2><ul class="lista">${ver.filter(s => s.dia === d).map(sale).join('')}</ul></section>`).join('')}
+      ${dias.length ? '' : `<div class="vacio caja"><p>${luego ? `Este mes no sale nada${mes === este ? ' más' : ''}. Lo siguiente es ${e(luego.ficha.titulo)}, el ${e(enLetra(luego.dia, { day: 'numeric', month: 'long', year: 'numeric' }))}.` : faltan ? 'Aún no hay nada.' : 'Ninguna de tus series tiene más episodios con fecha. En cuanto la anuncien, saldrán aquí.'}</p>${luego ? `<p><button data-a="mes" data-m="${luego.dia.slice(0, 7)}" aria-label="Ir a ese mes">Ir a ese mes</button></p>` : ''}</div>`}
+      ${diaElegido ? `<p><button data-a="dia" data-d="${diaElegido}">Ver todo el mes</button></p>` : ''}
+      ${faltan ? `<p role="status">${trayendo || !fallidas.size ? `Mirando las fechas de tus series: ${faltan === 1 ? 'falta 1' : `faltan ${faltan}`}…` : 'No he podido mirar todas tus series. Revisa tu conexión y vuelve a abrir la app.'}</p>` : [...fallidas].some(id => !dudosas.has(id)) ? '<p role="status">No he podido mirar todas tus series. Revisa tu conexión y vuelve a abrir la app.</p>' : ''}
+      ${dudas.length ? `<p>De estas no sé cuál es la tuya. Tócalas y dímelo:</p><div class="grupo">${dudas.map(f => `<button data-a="episodios" data-id="${e(f.id)}">${e(f.titulo)}</button>`).join('')}</div>` : ''}</div></div>`;
+}
+function pintarCalendario(foco: string) {
+  pintar();
+  document.querySelector<HTMLElement>(`.calendario ${foco}`)?.focus({ preventScroll: true });
+}
 function pintar(arriba = false) {
-  $('nav').innerHTML = VISTAS.map(([v, t]) => `<button data-a="ir" data-v="${v}"${v === vista ? ' aria-current="page"' : ''}>${t}</button>`).join('');
-  $('vista').innerHTML = { inicio, coleccion, consejos: paraTi, perfil: miPerfil, ajustes }[vista]();
+  $('nav').innerHTML = VISTAS.map(([v, t]) => `<button data-a="ir" data-v="${v}"${v === vista || (v === 'inicio' && vista === 'calendario') ? ' aria-current="page"' : ''}>${t}</button>`).join('');
+  $('vista').innerHTML = { inicio, calendario, coleccion, consejos: paraTi, perfil: miPerfil, ajustes }[vista]();
   if (arriba) scrollTo(0, 0);
   void traerFotos();
   void traerGuias();
@@ -620,7 +660,9 @@ function contarNovedades(yaLaUsaba: boolean) {
 /* ---- acciones ---- */
 const deId = (el: HTMLElement) => vivas(datos).find(f => f.id === el.dataset.id)!;
 const ACCIONES: Record<string, (el: HTMLElement) => unknown> = {
-  ir: el => { vista = el.dataset.v as Vista; pintar(true); },
+  dia: el => { diaElegido = diaElegido === el.dataset.d ? '' : el.dataset.d!; pintarCalendario(`[data-d="${el.dataset.d}"]`); },
+  mes: el => { mes = el.dataset.m!; diaElegido = ''; pintarCalendario(`[data-a=mes][aria-label="${el.getAttribute('aria-label')}"]:not(:disabled)`); },
+  ir: el => { mes = diaElegido = ''; vista = el.dataset.v as Vista; pintar(true); },
   anadir: abrirBuscador,
   cerrar: () => dialogo.close(),
   abrir: el => abrirFicha(deId(el), deId(el)),

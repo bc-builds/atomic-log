@@ -7,6 +7,7 @@ Con tus notas te hace un perfil y te recomienda qué viene después. Para Window
 
 - **Inicio:** lo que tienes a medias, con +1 episodio, +10 páginas o +1 hora a un toque.
 - **Episodios:** en las series marcas cada uno, por temporadas. Cuenta solo los emitidos, dice cuántos te quedan y cuándo sale el próximo (de TVmaze).
+- **Calendario:** qué episodios de tus series salen cada día, también si vuelve una que ya habías terminado.
 - **Dónde verlo:** cada serie y peli dice en qué plataformas de tu país está (datos de JustWatch, a través de TMDB).
 - **Lista:** todo, con filtros, buscador y orden.
 - **Para ti:** recomendaciones de los cuatro tipos según tus notas, diciendo por qué. Si pasas de una, no vuelve.

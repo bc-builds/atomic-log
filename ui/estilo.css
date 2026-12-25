@@ -203,3 +203,35 @@ p:has(> .grande) { margin-bottom: 32px; }
 ::picker(select) { max-height: 50vh; }
 .donde { font-weight: 700; font-size: 13px; overflow-wrap: anywhere; }
 .donde[data-donde] { font-weight: 400; }
+
+/* calendario */
+.grandes { display: flex; flex-wrap: wrap; gap: 12px; }
+.grandes .grande { box-shadow: 0 0 0 6px var(--n); background: var(--n); }
+.grandes .lleno { background: var(--b); }
+.calendario { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: 40px; align-items: start; }
+.mes { border: 1px solid var(--b); background: var(--n); }
+.mes .cab { display: flex; align-items: stretch; border-bottom: 1px solid var(--b); }
+.mes .cab h2 { flex: 1; margin: 0; padding: 12px; text-align: center; }
+.mes .cab button { width: 48px; min-height: 48px; padding: 0; border: 0; }
+.mes .cab button:first-child { border-right: 1px solid var(--b); }
+.mes .cab button:last-child { border-left: 1px solid var(--b); }
+.mes .cab button:disabled { visibility: hidden; }
+.dias { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; padding: 12px; }
+.dias > * { display: grid; place-items: center; min-width: 0; min-height: 0; aspect-ratio: 1; margin: 0; padding: 0; border: 0; font-size: 14px; }
+.dias button { background: var(--b); color: var(--n); font-weight: 700; }
+.dias button:hover, .dias button[aria-pressed=true] { background: var(--n) !important; color: var(--b) !important; box-shadow: inset 0 0 0 3px var(--b); }
+.dias span[aria-current] { background: none; color: var(--b); border: 1px solid var(--b); }
+.dias button[aria-current] { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 2px; }
+.agenda section { margin-bottom: 28px; }
+.agenda .lista { display: block; border: 1px solid var(--b); background: var(--n); }
+.agenda li { display: block; padding: 14px 16px; border: 0; }
+.agenda li + li { border-top: 1px solid var(--b); }
+.agenda li p { margin: 4px 0 0; }
+.agenda li h3 { margin: 0; font-size: 16px; }
+.agenda h3 button { display: block; width: 100%; min-height: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: 0; text-align: left; overflow-wrap: anywhere; }
+.agenda h3 button:hover { text-decoration: underline; text-underline-offset: 4px; }
+.agenda li { position: relative; }
+.agenda h3 button::after { content: ""; position: absolute; inset: 0; }
+@media (max-width: 860px) { .calendario { grid-template-columns: minmax(0, 1fr); gap: 28px; } }
+/* en táctil el :hover se queda puesto tras tocar */
+@media (hover: none) { .dias button[aria-pressed=false]:hover { background: var(--b) !important; color: var(--n) !important; box-shadow: none; } .agenda h3 button:hover { background: none !important; } }
